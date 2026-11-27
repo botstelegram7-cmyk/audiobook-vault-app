@@ -44,6 +44,11 @@ class PlayerActivity : AppCompatActivity() {
     private var autoSaveRunnable: Runnable? = null
     private var tickRunnable: Runnable? = null
     private var seeking = false
+    private val ctrlExecutor =
+        java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+            val t = Thread(r, "player-ctrl")
+            t
+        }
 
     private fun serviceComponent(): ComponentName =
         ComponentName(this, PlayerService::class.java)
@@ -205,11 +210,6 @@ class PlayerActivity : AppCompatActivity() {
         val act = this
         val token = SessionToken(act, serviceComponent())
         val future = MediaController.Builder(act, token).buildAsync()
-        val executor =
-            java.util.concurrent.Executors.newSingleThreadExecutor { r ->
-                val t = Thread(r, "player-ctrl")
-                t
-            }
         future.addListener(
             {
                 try {
@@ -228,7 +228,7 @@ class PlayerActivity : AppCompatActivity() {
                     // service not reachable yet - the player screen will retry
                 }
             },
-            executor
+            ctrlExecutor
         )
     }
 
@@ -337,6 +337,7 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         uiScope.cancel()
+        ctrlExecutor.shutdown()
         super.onDestroy()
     }
 

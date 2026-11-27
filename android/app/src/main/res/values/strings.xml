@@ -86,4 +86,31 @@
     <string name="try_again">Try again</string>
     <string name="network_error">Network error - check your connection and try again.</string>
     <string name="server_required">That address doesn’t look valid (must start with http).</string>
+
+    <!-- settings screen -->
+    <string name="settings_app">App</string>
+    <string name="settings_version">Version</string>
+    <string name="settings_library">Library</string>
+    <string name="settings_loading">Checking…</string>
+    <string name="settings_lib_unreachable">Unreachable right now</string>
+    <string name="settings_downloads">Downloads &amp; storage</string>
+    <string name="settings_storage_used">Storage used</string>
+    <string name="settings_storage_empty">No downloads yet</string>
+    <string name="settings_storage_value">%1$s across %2$d files</string>
+    <string name="settings_manage_downloads">Manage downloads</string>
+    <string name="settings_manage_sub">See, resume or delete books stored on this device</string>
+    <string name="settings_notifications">Notifications</string>
+    <string name="settings_notif_status">Playback notifications</string>
+    <string name="settings_notif_auto">Always on — this Android version needs no permission.</string>
+    <string name="settings_notif_granted">Allowed</string>
+    <string name="settings_notif_denied">Not allowed</string>
+    <string name="settings_notif_change">Change notification access</string>
+    <string name="settings_privacy">Data &amp; privacy</string>
+    <string name="settings_device_id">Device id</string>
+    <string name="settings_privacy_title">What is stored where</string>
+    <string name="settings_privacy_body">Your saved positions (bookmarks) are kept on the server and tied to this device id — nothing else about you is collected, and downloads stay on this device only.</string>
+    <string name="settings_developer">Developer</string>
+    <string name="settings_server">Server address</string>
+    <string name="settings_server_sub">The Vault App API this build talks to</string>
+    <string name="settings_default_server">Built-in default</string>
 </resources>

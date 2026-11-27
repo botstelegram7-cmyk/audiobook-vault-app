@@ -55,6 +55,7 @@ class SavedFragment : Fragment(), MainActivity.Refreshable {
         binding.list.layoutManager = LinearLayoutManager(requireContext())
         binding.list.adapter = adapter
         binding.refresh.setOnRefreshListener { load() }
+        binding.errorRetry.setOnClickListener { load() }
         viewLifecycleOwner.lifecycle.addObserver(
             LifecycleEventObserver { _, event ->
                 if (event == Lifecycle.Event.ON_START) load()
@@ -71,12 +72,24 @@ class SavedFragment : Fragment(), MainActivity.Refreshable {
         val sc = scope ?: return
         binding.refresh.isRefreshing = true
         sc.launch {
-            val marks: List<Bookmark> =
-                runCatching { VaultApp.instance.api.bookmarks() }.getOrElse { emptyList() }
-            adapter.submit(marks)
-            binding.emptyState.isVisible = marks.isEmpty()
-            binding.list.isVisible = marks.isNotEmpty()
+            val result = runCatching { VaultApp.instance.api.bookmarks() }
             binding.refresh.isRefreshing = false
+            if (_binding == null) return@launch
+            if (result.isFailure) {
+                // say "couldn't reach the server" - not "nothing saved yet"
+                binding.refresh.isVisible = false
+                binding.list.isVisible = false
+                binding.emptyState.isVisible = false
+                binding.errorState.isVisible = true
+                return@launch
+            }
+            binding.errorState.isVisible = false
+            val marks = result.getOrThrow()
+            adapter.submit(marks)
+            val hasMarks = marks.isNotEmpty()
+            binding.list.isVisible = hasMarks
+            binding.refresh.isVisible = hasMarks
+            binding.emptyState.isVisible = !hasMarks
         }
     }
 

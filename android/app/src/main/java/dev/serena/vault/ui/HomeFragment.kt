@@ -219,17 +219,19 @@ class HomeFragment : Fragment(), MainActivity.Refreshable {
 
             firstLoadDone = true
             binding.homeSkeleton.isVisible = false
-            binding.homeList.isVisible = true
 
-            val everythingFailed = shelvesRes == null && filesRes == null && marksRes == null
-            if (everythingFailed) {
+            // The catalog (files) is the heart of this screen: if it failed
+            // there is nothing to show, so say so instead of rendering an
+            // empty library.  Shelves/bookmarks failing alone is cosmetic.
+            val catalogMissing = filesRes == null && recent.isEmpty() && browse.isEmpty()
+            if (catalogMissing) {
                 binding.homeErrorText.setText(R.string.connection_failed)
                 binding.homeRetry.isVisible = true
                 binding.homeError.isVisible = true
                 binding.homeList.isVisible = false
-
             } else {
                 binding.homeError.isVisible = false
+                binding.homeList.isVisible = true
                 render()
             }
         }

@@ -17,7 +17,7 @@ uses (MongoDB in production, SQLite locally).
                                          ▼                            │
                           ┌──────────────────────────────┐             │
                           │  the Telegram bot (webhook)  │             │
-                          │  https://audiobookapp.…/     │◀────────────┘
+                          │  https://<your-bot-host>/     │◀────────────┘
                           │  /stream?id=… (the real one) │   24h links
                           └──────────────────────────────┘
 ```
@@ -49,16 +49,19 @@ variables, zero tokens.**
 
 The **public web address where your Telegram bot is already served** — the
 url that hosts the bot's `/stream?id=…` endpoint (the one your stream links
-point to today). For you right now:
+point to). It is *the bot's* address, not this service's address; this
+service uses it server-side to fetch the audio bytes.
 
-```
-BOT_BASE_URL=https://audiobookapp.onvoroa.com
-```
+> ⚠️ **Get this one right.** It must be a url where the bot actually answers
+> `GET /stream?id=…`. If it points at a dead or unrelated domain, the API
+> works (catalog, covers, bookmarks) but every `/stream` returns a 502 and
+> nothing plays. Verify once after deploy:
+> `curl -I "<BOT_BASE_URL>/stream?id=<any_file_unique_id>"` should return
+> `200`/`206`, not `404`.
 
-That is your *bot's* VPS url, not this service's url. This service uses it
-server-side to fetch the audio bytes. The *app* meanwhile talks to **this
-service's own url** (see "Server url" below) — so when your bot moves to a
-new domain you only change one environment variable and redeploy.
+The *app* meanwhile talks to **this service's own url** (see "Server url"
+below) — so when your bot moves to a new domain you only change one
+environment variable and redeploy.
 
 ---
 
@@ -77,53 +80,68 @@ new domain you only change one environment variable and redeploy.
 * **Offline** — downloaded books play with no internet; if the server is
   unreachable the player falls back to the local file.
 * **Skeleton loading** everywhere content is fetched — no spinners, no jumps.
+* **Honest states** — every screen distinguishes *loading / empty /
+  can’t reach the server* (with retry), so an outage never looks like an
+  empty library.
 
 The player streams through the single service url, so seeking (HTTP Range)
 works for every file the bot can stream.
+
+### Settings
+
+The gear icon opens a small, honest settings screen — only features the app
+actually has (no dead UI):
+
+* **App** — version, and a live *Library* status (catalog size + backend).
+* **Downloads & storage** — how much space downloads use, and a shortcut to
+  the Downloads tab.
+* **Notifications** — playback-notification access (Android 13+).
+* **Data & privacy** — the per-device id bookmarks are scoped to (copyable),
+  and what is stored where.
+* **Developer** — hidden until you long-press the version row a few times:
+  the server-address override and the built-in default.
 
 ### Server url — nobody types anything
 
 The server url is **baked into the APK at build time**
 (`DEFAULT_API_BASE` in `android/app/build.gradle.kts`) — currently
-`https://audiobookapp.onvoroa.com`. First launch goes straight into your
-library; there is no "enter your server" screen.
+`https://audiobook-vault-app.onrender.com`. First launch goes straight into
+your library; there is no "enter your server" screen.
 
-* Power users can still override it: gear icon → *Server*.
+* Power users can still override it: Settings → *Developer* → *Server address*.
 * When your deployment url changes, change that one constant and rebuild —
   the `Build APK` workflow does this automatically for every `v*` tag.
 
 ---
 
-## Deploy the backend (Voroa / Render / any Docker host)
+## Deploy the backend (Render / any Docker host)
 
-### Voroa (what you already have)
+### Render (where it currently runs)
 
-1. New deployment → **Use your Dockerfile** → repo
-   `SerenaDevX/audiobook-vault-app`, branch `main`.
-2. Environment variables:
+The production deployment is at
+**`https://audiobook-vault-app.onrender.com`**, built from this repo's
+`main` branch (Dockerfile at the repo root). Pushing to `main` redeploys
+automatically. Environment variables:
 
-   | Variable | Example | Required |
-   |---|---|---|
-   | `DATABASE_URL` | `mongodb+srv://user:pass@cluster/…` | yes in prod *(the bot's Mongo)* |
-   | `DATABASE_NAME` | `audiobook_vault` | no (default) |
-   | `BOT_BASE_URL` | `https://audiobookapp.onvoroa.com` | yes |
-   | `PUBLIC_BASE_URL` | `https://<this-service>.onvoroa.com` | no — derived from Host automatically |
-   | `DATA_DIR` | `/data` | no — only used for the SQLite fallback |
-   | `PORT` | `8000` | no — set by Voroa/Render |
+| Variable | Example | Required |
+|---|---|---|
+| `DATABASE_URL` | `mongodb+srv://user:pass@cluster/…` | yes in prod *(the bot's Mongo)* |
+| `DATABASE_NAME` | `audiobook_vault` | no (default) |
+| `BOT_BASE_URL` | `https://<your-bot-host>` | yes — see above; verify with the `curl` check |
+| `PUBLIC_BASE_URL` | `https://audiobook-vault-app.onrender.com` | no — derived from Host automatically |
+| `BOT_TOKEN` | the bot's token | no — only enables Telegram-thumbnail covers |
+| `DATA_DIR` | `/data` | no — only used for the SQLite fallback |
+| `PORT` | `10000` | no — set by Render |
 
-3. Health check: `GET /healthz`.
+Health check: `GET /healthz` (status < 400).
 
-> **Note on the clone step:** Voroa clones your repository *publicly* (no
-> credentials), so the repo must be publicly visible on GitHub. If a deploy
-> fails with `fatal: could not read Username for 'https://github.com'`, the
-> repository (or your account's public profile) is currently hidden — see
-> GitHub → *Settings → Public profile*, or make the repo private and give
-> Voroa a deploy token.
+> **Render free tier:** the instance sleeps after ~15 idle minutes; the
+> first request after a sleep takes a few extra seconds. The app's loading
+> skeletons absorb that.
 
-### Render
+### Any other Docker host (Voroa, Railway, your own VPS)
 
-Same image (`Dockerfile` at the repo root), same env vars, health check path
-`/healthz`. Works on the free 512 MB tier.
+Same image, same env vars, health check path `/healthz`.
 
 ### Local (SQLite, like the bot's dev mode)
 
@@ -165,14 +183,13 @@ description, downloads, streamable, created_at, cover_url, stream_url`.
 
 ## Releases & the APK
 
-* The latest APK is attached to every GitHub release
-  (current: [v1.0.0](https://github.com/SerenaDevX/audiobook-vault-app/releases))
+* The latest APK is attached to every GitHub release on
+  [`botstelegram7-cmyk/audiobook-vault-app`](https://github.com/botstelegram7-cmyk/audiobook-vault-app/releases)
   and committed under `releases/`.
 * **`Build APK` workflow** — on every `v*` tag: builds, signs (the release
   keystore lives in `android/keystore/` so every build — local or CI — signs
   with the *same* key, which is required for in-place updates), and publishes
-  the APK to the release. *(Enable GitHub Actions on the account for
-  automated builds: GitHub → Settings → Actions.)*
+  the APK to the release.
 * **`Backend tests` workflow** — runs the FastAPI test suite on every push.
 
 ## Repository layout

@@ -13,6 +13,7 @@ the whole chain never blocks the response for more than a few seconds.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from typing import Any
@@ -24,6 +25,9 @@ LOGGER = logging.getLogger(__name__)
 NEGATIVE = "__none__"  # cached "no cover found" marker (7-day TTL)
 
 TIMEOUT = httpx.Timeout(6.0)
+# Wall-clock budget for the WHOLE external chain (telegram -> google -> OL).
+# A list page resolves many covers, so a single file must never stall it.
+CHAIN_BUDGET = 8.0
 
 GOOGLE_BOOKS = "https://www.googleapis.com/books/v1/volumes"
 OPEN_LIBRARY = "https://openlibrary.org/search.json"
@@ -115,17 +119,28 @@ async def resolve_cover(
 
     title = re.sub(r"\s+", " ", str(record.get("title") or "")).strip()
     author = re.sub(r"\s+", " ", str(record.get("author") or "")).strip()
-    found: str | None = None
 
-    async with httpx.AsyncClient(timeout=TIMEOUT, follow_redirects=True) as client:
-        if bot_token and record.get("thumbnail_file_id"):
-            found = await _telegram_cover(
-                client, bot_token, str(record["thumbnail_file_id"])
-            )
-        if not found and title:
-            found = await _google_books_cover(client, title, author)
-        if not found and title:
-            found = await _open_library_cover(client, title, author)
+    async def _chain() -> str | None:
+        async with httpx.AsyncClient(timeout=TIMEOUT, follow_redirects=True) as client:
+            found: str | None = None
+            if bot_token and record.get("thumbnail_file_id"):
+                found = await _telegram_cover(
+                    client, bot_token, str(record["thumbnail_file_id"])
+                )
+            if not found and title:
+                found = await _google_books_cover(client, title, author)
+            if not found and title:
+                found = await _open_library_cover(client, title, author)
+            return found
+
+    # The list endpoint resolves up to 30 covers per page - the chain must
+    # have a hard wall-clock budget, or a cold cache makes the API stall.
+    try:
+        found = await asyncio.wait_for(_chain(), timeout=CHAIN_BUDGET)
+    except asyncio.TimeoutError:
+        # No cover *yet*: return None but do NOT cache a negative, so the
+        # next request can retry the chain.
+        return None
 
     if found and _looks_like_html(found):
         found = None

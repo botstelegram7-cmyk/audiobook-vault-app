@@ -1,6 +1,7 @@
 package dev.serena.vault.ui
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -40,7 +41,23 @@ class MainActivity : AppCompatActivity() {
         setupToolbar()
         setupBottomNav()
         showTab(home)
+        binding.bottomNav.selectedItemId = R.id.tab_discover
         requestNotificationPermission()
+        intent?.getStringExtra(EXTRA_OPEN_TAB)?.let { openTab(it) }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        intent.getStringExtra(EXTRA_OPEN_TAB)?.let { openTab(it) }
+    }
+
+    private fun openTab(tab: String) {
+        binding.bottomNav.selectedItemId =
+            when (tab) {
+                TAB_SAVED -> R.id.tab_saved
+                TAB_DOWNLOADS -> R.id.tab_downloads
+                else -> R.id.tab_discover
+            }
     }
 
     override fun onResume() {
@@ -57,7 +74,7 @@ class MainActivity : AppCompatActivity() {
                     true
                 }
                 R.id.action_settings -> {
-                    showServerDialog()
+                    startActivity(Intent(this, SettingsActivity::class.java))
                     true
                 }
                 else -> false
@@ -102,28 +119,40 @@ class MainActivity : AppCompatActivity() {
 
     /** Power-user server override (the default is baked in at build time). */
     fun showServerDialog() {
-        val view = layoutInflater.inflate(R.layout.dialog_server, null)
-        val input = view.findViewById<EditText>(R.id.server_input)
-        input.setText(VaultApp.instance.prefs.apiBase)
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.server_title)
-            .setMessage(R.string.server_explain)
-            .setView(view)
-            .setPositiveButton(R.string.save) { _, _ ->
-                val url = input.text.toString().trim()
-                if (url.isNotBlank() && url.startsWith("http")) {
-                    VaultApp.instance.prefs.apiBase = url
-                    (currentTab as? Refreshable)?.refresh()
-                } else {
-                    Toast.makeText(this, R.string.server_required, Toast.LENGTH_LONG).show()
-                }
-            }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
+        MainActivity.showServerDialog(this) { (currentTab as? Refreshable)?.refresh() }
     }
 
     /** Lets the activity refresh the visible tab after a server change. */
     interface Refreshable {
         fun refresh()
+    }
+
+    companion object {
+        const val EXTRA_OPEN_TAB = "extra_open_tab"
+        const val TAB_SAVED = "saved"
+        const val TAB_DOWNLOADS = "downloads"
+
+        /** The server-url override dialog, shared with Settings. */
+        fun showServerDialog(activity: AppCompatActivity, onSaved: () -> Unit = {}) {
+            val view = activity.layoutInflater.inflate(R.layout.dialog_server, null)
+            val input = view.findViewById<EditText>(R.id.server_input)
+            input.setText(VaultApp.instance.prefs.apiBase)
+            MaterialAlertDialogBuilder(activity)
+                .setTitle(R.string.server_title)
+                .setMessage(R.string.server_explain)
+                .setView(view)
+                .setPositiveButton(R.string.save) { _, _ ->
+                    val url = input.text.toString().trim()
+                    if (url.isNotBlank() && url.startsWith("http")) {
+                        VaultApp.instance.prefs.apiBase = url
+                        onSaved()
+                    } else {
+                        Toast.makeText(activity, R.string.server_required, Toast.LENGTH_LONG)
+                            .show()
+                    }
+                }
+                .setNegativeButton(R.string.cancel, null)
+                .show()
+        }
     }
 }

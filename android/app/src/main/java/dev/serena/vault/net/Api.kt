@@ -1,5 +1,6 @@
 package dev.serena.vault.net
 
+import com.google.gson.JsonParseException
 import dev.serena.vault.prefs.Prefs
 import java.io.IOException
 import java.net.URLEncoder
@@ -39,6 +40,14 @@ class Api(private val prefs: Prefs) {
         return base.trimEnd('/')
     }
 
+    /** Parse JSON; a malformed body must surface as a network error, never a crash. */
+    private inline fun <reified T> parse(body: String): T =
+        try {
+            json.fromJson(body, T::class.java)
+        } catch (e: JsonParseException) {
+            throw IOException("malformed server response", e)
+        }
+
     private suspend fun getJson(path: String, withDevice: Boolean = true): String =
         withContext(Dispatchers.IO) {
             val builder = Request.Builder().url(base() + path)
@@ -65,14 +74,14 @@ class Api(private val prefs: Prefs) {
                 add("limit=$limit")
                 add("offset=$offset")
             }.joinToString("&")
-        return json.fromJson(getJson("/api/v1/files?$query"), PagedFiles::class.java)
+        return parse(getJson("/api/v1/files?$query"))
     }
 
     suspend fun detail(fid: String): FileDetail =
-        json.fromJson(getJson("/api/v1/files/" + URLEncoder.encode(fid, "UTF-8")), FileDetail::class.java)
+        parse(getJson("/api/v1/files/" + URLEncoder.encode(fid, "UTF-8")))
 
     suspend fun bookmarks(): List<Bookmark> =
-        json.fromJson(getJson("/api/v1/bookmarks"), BookmarkList::class.java).bookmarks
+        parse<BookmarkList>(getJson("/api/v1/bookmarks")).bookmarks
 
     suspend fun saveBookmark(fid: String, positionMs: Long, note: String = "") {
         val payload =
@@ -100,8 +109,8 @@ class Api(private val prefs: Prefs) {
         withContext(Dispatchers.IO) { execute(request) }
     }
 
-    suspend fun stats(): Stats = json.fromJson(getJson("/api/v1/stats", withDevice = false), Stats::class.java)
+    suspend fun stats(): Stats = parse(getJson("/api/v1/stats", withDevice = false))
 
     suspend fun shelves(limit: Int = 12): Shelves =
-        json.fromJson(getJson("/api/v1/shelves?limit=$limit", withDevice = false), Shelves::class.java)
+        parse(getJson("/api/v1/shelves?limit=$limit", withDevice = false))
 }

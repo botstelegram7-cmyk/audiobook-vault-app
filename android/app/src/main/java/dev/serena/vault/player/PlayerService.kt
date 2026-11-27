@@ -180,10 +180,11 @@ class PlayerService : MediaSessionService() {
     private fun loadCover() {
         val url = coverUrl ?: return
         val loader = VaultApp.instance.coilImageLoader
-        scope.launch {
+        // coil 2.6's execute() is BLOCKING - never run it on the main thread
+        scope.launch(Dispatchers.IO) {
             runCatching {
                 val request = ImageRequest.Builder(this@PlayerService).data(url).build()
-                val result = loader.execute(request) // coil 2.x: suspend execute
+                val result = loader.execute(request)
                 val cover = result.drawable?.mutate() ?: return@runCatching
                 (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
                     .notify(NOTIF_ID, buildNotification(largeIcon = cover.toBitmap()))

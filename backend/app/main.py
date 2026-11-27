@@ -21,6 +21,7 @@ Endpoints (prefix ``/api/v1``):
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from contextlib import asynccontextmanager
@@ -161,12 +162,22 @@ async def list_files(
     kind = (kind or "").strip().lower() or None
     rows = await store.search_files(q, kind=kind, order=order, limit=limit, offset=offset)
     total = await store.count_files(q, kind=kind)
+
+    # Covers in parallel (each has its own 8s budget); with a warm cache
+    # every one is a single indexed read.  Never let the page wait long.
+    cover_urls = await asyncio.wait_for(
+        asyncio.gather(
+            *(
+                covers.resolve_cover(store, row, bot_token=settings.bot_token)
+                for row in rows
+            )
+        ),
+        timeout=15.0,
+    )
     files = []
-    for row in rows:
+    for row, cover in zip(rows, cover_urls):
         item = _file_public(row)
-        item["cover_url"] = await covers.resolve_cover(
-            store, row, bot_token=settings.bot_token
-        )
+        item["cover_url"] = cover
         item["stream_url"] = _stream_url(settings, request, row["file_unique_id"]) if (
             item["streamable"] and settings.bot_base_url
         ) else ""

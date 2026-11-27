@@ -40,6 +40,11 @@
             android:exported="false"
             android:launchMode="singleTop" />
 
+        <activity
+            android:name=".ui.SettingsActivity"
+            android:exported="false"
+            android:label="@string/settings" />
+
         <service
             android:name=".player.PlayerService"
             android:exported="false"

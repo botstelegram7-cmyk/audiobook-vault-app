@@ -60,23 +60,24 @@ class BookActivity : AppCompatActivity() {
         binding.bookDownload.setOnClickListener { onDownload(fid) }
         binding.bookRead.setOnClickListener { onRead(fid) }
         binding.bookListen.setOnClickListener { onListen(fid) }
+        binding.bookErrorRetry.setOnClickListener { loadDetail(fid) }
 
         loadDetail(fid)
     }
 
     private fun loadDetail(fid: String) {
+        binding.bookError.isVisible = false
         binding.bookSkeleton.isVisible = true
         uiScope.launch {
             val app = VaultApp.instance
+            val result = runCatching { app.api.detail(fid) }
+            if (isFinishing) return@launch
             val d: FileDetail =
-                runCatching { app.api.detail(fid) }.getOrElse {
+                result.getOrElse {
                     binding.bookSkeleton.isVisible = false
-                    Toast.makeText(this@BookActivity, R.string.network_error, Toast.LENGTH_LONG)
-                        .show()
-                    finish()
+                    binding.bookError.isVisible = true
                     return@launch
                 }
-            if (isFinishing) return@launch
             detail = d
             binding.bookSkeleton.isVisible = false
             renderDetail(d)

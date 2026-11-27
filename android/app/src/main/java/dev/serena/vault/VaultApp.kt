@@ -5,6 +5,11 @@ import coil.ImageLoader
 import dev.serena.vault.download.DownloadManager
 import dev.serena.vault.net.Api
 import dev.serena.vault.prefs.Prefs
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 /**
  * Application entry point: builds the shared singletons.
@@ -31,6 +36,56 @@ class VaultApp : Application() {
         api = Api(prefs)
         downloads = DownloadManager(this)
         coilImageLoader = ImageLoader.Builder(this).crossfade(true).build()
+        installCrashLogger()
+    }
+
+    /**
+     * Diagnostic only (never swallows the crash - the default handler still
+     * runs): the first uncaught exception's stack is written to
+     * ``files/crash-<time>.log`` so a field crash can be root-caused from
+     * the device instead of guesswork.
+     */
+    private fun installCrashLogger() {
+        val default = Thread.getDefaultUncaughtExceptionHandler()
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US)
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            try {
+                val writer =
+                    Thread {
+                        try {
+                            val sb = StringBuilder()
+                            sb.appendLine("thread: ${thread.name}")
+                            sb.appendLine("time: ${stamp.format(Date())}")
+                            sb.appendLine("device: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} android ${android.os.Build.VERSION.RELEASE}")
+                            sb.appendLine("app: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+                            sb.appendLine("api_base: ${prefs.apiBase}")
+                            sb.appendLine("---")
+                            throwable.stackTrace.forEach { element -> sb.appendLine("\tat $element") }
+                            val cause = throwable.cause
+                            if (cause != null) {
+                                sb.appendLine("caused by: $cause")
+                                cause.stackTrace.forEach { element -> sb.appendLine("\tat $element") }
+                            }
+                            val dir = File(filesDir, "crashlogs")
+                            dir.mkdirs()
+                            File(dir, "crash-${stamp.format(Date())}.log").writeText(sb.toString())
+                            // keep the 5 most recent
+                            dir.listFiles()
+                                ?.sortedByDescending { it.lastModified() }
+                                ?.drop(5)
+                                ?.forEach { it.delete() }
+                        } catch (_: Exception) {
+                            // logging must never mask the real handler
+                        }
+                    }
+                writer.daemon = true
+                writer.start()
+                writer.join(TimeUnit.SECONDS.toMillis(2))
+            } catch (_: Exception) {
+                // fall through to the default handler
+            }
+            default?.uncaughtException(thread, throwable)
+        }
     }
 
     companion object {

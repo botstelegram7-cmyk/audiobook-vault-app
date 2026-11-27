@@ -398,24 +398,29 @@ class MongoStore:
         async for r in cursor:
             author_rows.append(r)
 
-        genre_rows: list[dict[str, Any]] = []
-        cursor = self.db["files"].aggregate(
-            [
-                {"$match": {"tags": {"$ne": "", "$ne": None, "$ne": []}}},
-                {"$unwind": {"path": "$tags", "preserveNullAndEmptyArrays": False}},
-                {"$match": {"tags": {"$nin": KIND_LABEL_TAGS}}},
-                {"$group": {"_id": "$tags", "n": {"$sum": 1}}},
-                {"$sort": {"n": -1}},
-                {"$limit": limit},
-            ]
+        # The bot stores tags as a JSON *string* in Mongo (same schema as its
+        # SQLite), so $unwind would crash - count in Python, like the SQLite
+        # path does.  Projecting 24k short strings is trivial.
+        genre_counts: dict[str, int] = {}
+        cursor = self.db["files"].find(
+            {"tags": {"$ne": "", "$ne": None}}, {"tags": 1}
         )
-        async for r in cursor:
-            genre_rows.append(r)
+        async for doc in cursor:
+            tags = clean_file({"tags": doc.get("tags")}).get("tags") or []
+            for tag in tags:
+                name = str(tag).strip().lower()
+                if name and name not in KIND_LABEL_TAGS:
+                    genre_counts[name] = genre_counts.get(name, 0) + 1
+        genre_rows = sorted(
+            ({"name": k, "count": v} for k, v in genre_counts.items()),
+            key=lambda r: r["count"],
+            reverse=True,
+        )[:limit]
 
         return {
             "series": _rows(series_rows),
             "authors": _rows(author_rows),
-            "genres": _rows(genre_rows),
+            "genres": genre_rows,
         }
 
     # -- stream links (bot schema) ---------------------------------------- #
