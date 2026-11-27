@@ -14,8 +14,44 @@ import dev.serena.vault.net.FileItem
 import dev.serena.vault.net.ShelfItem
 import dev.serena.vault.util.Format
 
-/**
- * One book as shown in the horizontal rows (Continue Listening / Recently
+/** What the browse list currently shows. */
+sealed class Filter {
+    data object None : Filter()
+    data class Search(val q: String) : Filter()
+    data class Author(val name: String) : Filter()
+    data class Genre(val name: String) : Filter()
+    data class Series(val name: String) : Filter()
+    data object AudioOnly : Filter()
+
+    fun title(ctx: android.content.Context): String =
+        when (this) {
+            is None -> ctx.getString(R.string.section_all)
+            is Search -> if (q.isBlank()) ctx.getString(R.string.section_all) else "“$q”"
+            is Author -> "By $name"
+            is Genre -> name
+            is Series -> name
+            is AudioOnly -> ctx.getString(R.string.section_audiobooks)
+        }
+
+    fun query(): String =
+        when (this) {
+            is None -> ""
+            is Search -> q
+            is Author -> name
+            is Genre -> name
+            is Series -> name
+            is AudioOnly -> ""
+        }
+
+    /** Catalog kind filter (the browse list honours this). */
+    fun kind(): String? =
+        when (this) {
+            is AudioOnly -> "audio"
+            else -> null
+        }
+}
+
+/** One book as shown in the horizontal rows (Continue Listening / Recently
  * Added / Related).  [progressMs] set → a "resume from" line is shown.
  */
 data class RowBook(
@@ -31,10 +67,16 @@ data class RowBook(
 /** The row model of the home RecyclerView. */
 sealed class HomeRow {
     data object Header : HomeRow()
-    data class Section(val title: String, val showAll: Boolean = false) : HomeRow()
+    /** [filter] set → "See all" applies that filter instead of the Saved tab. */
+    data class Section(
+        val title: String,
+        val showAll: Boolean = false,
+        val filter: Filter? = null
+    ) : HomeRow()
     data class RowCards(
         val items: List<RowBook>,
-        val showMore: Boolean = false
+        val showMore: Boolean = false,
+        val filter: Filter? = null
     ) : HomeRow()
     data class Chips(val items: List<ShelfItem>, val kind: Int) : HomeRow()
     data class BookCard(val item: FileItem) : HomeRow()
@@ -54,8 +96,9 @@ class HomeAdapter(
     private val onBook: (FileItem) -> Unit,
     private val onRowBook: (RowBook) -> Unit,
     private val onChip: (ShelfItem, Int) -> Unit,
-    private val onMore: (Int) -> Unit,
-    private val onSeeAll: (Int) -> Unit,
+    /** null → the Saved tab; else apply that filter to the browse list. */
+    private val onMore: (Filter?) -> Unit,
+    private val onSeeAll: (Filter?) -> Unit,
     private val onLoadMore: () -> Unit
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
@@ -139,7 +182,7 @@ class HomeAdapter(
             if (row.showAll) {
                 all.visibility = View.VISIBLE
                 all.text = "See all"
-                all.setOnClickListener { onSeeAll(position) }
+                all.setOnClickListener { onSeeAll(row.filter) }
             } else {
                 all.visibility = View.GONE
             }
@@ -190,7 +233,7 @@ class HomeAdapter(
                 slot.addView(card)
             }
             more.visibility = if (row.showMore) View.VISIBLE else View.GONE
-            more.setOnClickListener { onMore(position) }
+            more.setOnClickListener { onMore(row.filter) }
         }
     }
 

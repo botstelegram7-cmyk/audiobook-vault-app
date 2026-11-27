@@ -15,6 +15,7 @@
     <string name="home_subtitle">Your shelf, always open</string>
     <string name="section_continue">Continue Listening</string>
     <string name="section_recent">Recently Added</string>
+    <string name="section_audiobooks">Audiobooks</string>
     <string name="section_shelves">Your Shelves</string>
     <string name="section_authors">Authors</string>
     <string name="section_genres">Genres</string>

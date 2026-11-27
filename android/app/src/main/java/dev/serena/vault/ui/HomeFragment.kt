@@ -17,6 +17,7 @@ import dev.serena.vault.VaultApp
 import dev.serena.vault.databinding.FragmentHomeBinding
 import dev.serena.vault.net.Bookmark
 import dev.serena.vault.net.FileItem
+import dev.serena.vault.net.PagedFiles
 import dev.serena.vault.net.Shelves
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,32 +34,13 @@ import kotlinx.coroutines.launch
  */
 class HomeFragment : Fragment(), MainActivity.Refreshable {
 
-    /** What the browse list currently shows. */
-    private sealed class Filter {
-        data object None : Filter()
-        data class Search(val q: String) : Filter()
-        data class Author(val name: String) : Filter()
-        data class Genre(val name: String) : Filter()
-        data class Series(val name: String) : Filter()
-
-        fun title(ctx: android.content.Context): String =
-            when (this) {
-                is None -> ctx.getString(R.string.section_all)
-                is Search -> if (q.isBlank()) ctx.getString(R.string.section_all) else "“$q”"
-                is Author -> "By $name"
-                is Genre -> name
-                is Series -> name
-            }
-
-        fun query(): String =
-            when (this) {
-                is None -> ""
-                is Search -> q
-                is Author -> name
-                is Genre -> name
-                is Series -> name
-            }
-    }
+    /** The home screen's four first-load fetches (null = that one failed). */
+    private data class HomeLoad(
+        val shelves: Shelves?,
+        val files: PagedFiles?,
+        val marks: List<Bookmark>?,
+        val audio: PagedFiles?
+    )
 
     private var _binding: FragmentHomeBinding? = null
     private val binding get() = _binding!!
@@ -67,6 +49,8 @@ class HomeFragment : Fragment(), MainActivity.Refreshable {
 
     private val marks = mutableListOf<Bookmark>()
     private var recent: List<FileItem> = emptyList()
+    /** The home "Audiobooks" feed: most-played audio, always visible. */
+    private var featuredAudio: List<FileItem> = emptyList()
     private var shelvesData = Shelves()
     private val browse = mutableListOf<FileItem>()
     private var browseTotal = 0
@@ -99,8 +83,8 @@ class HomeFragment : Fragment(), MainActivity.Refreshable {
                         else -> applyFilter(Filter.Genre(shelf.name))
                     }
                 },
-                onMore = { openSavedTab() },
-                onSeeAll = { _ -> openSavedTab() },
+                onMore = { f -> if (f == null) openSavedTab() else applyFilter(f) },
+                onSeeAll = { f -> if (f == null) openSavedTab() else applyFilter(f) },
                 onLoadMore = { loadBrowse(reset = false) }
             )
         binding.homeList.layoutManager = LinearLayoutManager(requireContext())
@@ -194,16 +178,22 @@ class HomeFragment : Fragment(), MainActivity.Refreshable {
         if (!firstLoadDone) binding.homeSkeleton.isVisible = true
         sc.launch {
             val api = VaultApp.instance.api
-            val result =
+            val (shelvesRes, filesRes, marksRes, audioRes) =
                 kotlinx.coroutines.coroutineScope {
                     val shelvesP = async { runCatching { api.shelves() }.getOrNull() }
                     val filesP =
                         async { runCatching { api.files("", null, "recent", 30, 0) }.getOrNull() }
                     val marksP = async { runCatching { api.bookmarks() }.getOrNull() }
-                    Triple(shelvesP.await(), filesP.await(), marksP.await())
+                    // The home "Audiobooks" feed: most-played audio, so the
+                    // catalog's audiobooks are one glance away even when the
+                    // newest uploads happen to be ebooks.
+                    val audioP =
+                        async { runCatching { api.files("", "audio", "popular", 6, 0) }.getOrNull() }
+                    HomeLoad(
+                        shelvesP.await(), filesP.await(), marksP.await(), audioP.await()
+                    )
                 }
 
-            val (shelvesRes, filesRes, marksRes) = result
             shelvesData = shelvesRes ?: shelvesData
             marks.clear()
             marksRes?.let { marks.addAll(it.filter { m -> m.positionMs > 0 }) }
@@ -216,6 +206,7 @@ class HomeFragment : Fragment(), MainActivity.Refreshable {
                     browseOffset = filesRes.files.size
                 }
             }
+            audioRes?.let { featuredAudio = it.files.take(6) }
 
             firstLoadDone = true
             binding.homeSkeleton.isVisible = false
@@ -247,7 +238,7 @@ class HomeFragment : Fragment(), MainActivity.Refreshable {
                 runCatching {
                     VaultApp.instance.api.files(
                         filter.query(),
-                        null,
+                        filter.kind(),
                         "recent",
                         30,
                         if (reset) 0 else browseOffset
@@ -303,6 +294,22 @@ class HomeFragment : Fragment(), MainActivity.Refreshable {
                         HomeRow.RowCards(
                             recent.map { it.toRowBook() },
                             showMore = false
+                        )
+                    )
+                }
+                if (featuredAudio.isNotEmpty()) {
+                    add(
+                        HomeRow.Section(
+                            getString(R.string.section_audiobooks),
+                            showAll = true,
+                            filter = Filter.AudioOnly
+                        )
+                    )
+                    add(
+                        HomeRow.RowCards(
+                            featuredAudio.map { it.toRowBook() },
+                            showMore = true,
+                            filter = Filter.AudioOnly
                         )
                     )
                 }

@@ -11,8 +11,8 @@ android {
         applicationId = "dev.serena.vault"
         minSdk = 24
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.0.2"
+        versionCode = 4
+        versionName = "1.0.3"
         // The single server url the app talks to - baked in at build time so
         // nobody has to type anything. Override per build with
         // -PapiBaseUrl=https://… (CI and local both honour it).
