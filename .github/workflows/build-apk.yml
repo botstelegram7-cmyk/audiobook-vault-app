@@ -31,11 +31,12 @@ jobs:
       - name: Name the artifact
         working-directory: android
         run: |
-          mkdir -p ../../releases
-          cp app/build/outputs/apk/release/app-release.apk ../../releases/vault-app-release.apk
+          # one level up from android/ is the repo root
+          mkdir -p ../releases
+          cp app/build/outputs/apk/release/app-release.apk ../releases/vault-app-release.apk
           VERSION=$(git describe --tags --always)
-          cp app/build/outputs/apk/release/app-release.apk ../../releases/vault-app-$VERSION.apk
-          ls -la ../../releases/
+          cp app/build/outputs/apk/release/app-release.apk ../releases/vault-app-$VERSION.apk
+          ls -la ../releases/
 
       - name: Commit the latest APK
         run: |
