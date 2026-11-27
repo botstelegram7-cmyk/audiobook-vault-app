@@ -42,8 +42,16 @@ jobs:
           git config user.name "SerenaDevX"
           git config user.email "serena@users.noreply.github.com"
           git add releases/
-          git diff --cached --quiet || git commit -m "releases: latest APK ($GITHUB_REF_NAME)"
-          git push
+          if git diff --cached --quiet; then
+            echo "No APK changes to commit."
+          else
+            git commit -m "releases: latest APK ($GITHUB_REF_NAME)"
+            # Tag builds run on a detached HEAD, and main may have moved on -
+            # rebase the release commit (it only touches releases/) then push.
+            git fetch origin main
+            git rebase origin/main
+            git push origin HEAD:main
+          fi
 
       - name: Attach APK to the release
         if: startsWith(github.ref, 'refs/tags/v')
