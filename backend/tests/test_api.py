@@ -79,7 +79,8 @@ async def test_file_detail_mints_a_stream_link(client) -> None:
     assert body["title"] == "The Alchemist"
     assert body["author"] == "Paulo Coelho"
     assert body["streamable"] is True
-    assert body["stream_url"] == "https://vault-bot.example.com/stream?id=AgAIf2"
+    # the app only ever gets THIS service's /stream - never the bot's url
+    assert body["stream_url"] == "http://test/stream?id=AgAIf2"
     assert body["cover_url"] == "https://example.com/cover/alchemist.jpg"
     assert body["resume_position_ms"] == 0
 
@@ -173,3 +174,102 @@ async def test_cover_cache_is_used(client) -> None:
     response = await client.get("/api/v1/files")
     row = next(f for f in response.json()["files"] if f["file_unique_id"] == "AgAIf1")
     assert row["cover_url"] == "https://example.com/cached.jpg"
+
+
+async def test_shelves_returns_series_authors_and_genres(client) -> None:
+    response = await client.get("/api/v1/shelves")
+    assert response.status_code == 200
+    body = response.json()
+
+    # the "Dune Chronicles" series (1 book) is the only series
+    assert body["series"] == [{"name": "Dune Chronicles", "count": 1}]
+
+    # every sample has an author; each appears once
+    authors = {a["name"] for a in body["authors"]}
+    assert authors == {
+        "Alex Michaelides",
+        "Paulo Coelho",
+        "Frank Herbert",
+        "James Clear",
+    }
+
+    # "audiobook" is a format label, not a genre - it must be filtered out
+    genres = {g["name"] for g in body["genres"]}
+    assert "audiobook" not in genres
+    assert "thriller" in genres
+    assert "scifi" in genres
+    assert "fiction" in genres
+    assert "self-help" in genres
+
+
+async def test_stream_proxies_the_bot_with_range(client, monkeypatch) -> None:
+    """/stream mints the link, then pipes the bot's Range response through."""
+    import app.main as main
+
+    requested: dict = {}
+
+    class FakeUpstream:
+        status_code = 206
+        headers = {
+            "content-type": "audio/mp4",
+            "content-range": "bytes 0-1023/380000000",
+            "accept-ranges": "bytes",
+        }
+
+        async def aiter_bytes(self, size):  # noqa: ANN001
+            yield b"CHUNK1"
+            yield b"CHUNK2"
+
+        async def aclose(self):
+            pass
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def build_request(self, method, url, headers=None):
+            requested["method"] = method
+            requested["url"] = url
+            requested["headers"] = headers or {}
+            return ("GET", url)
+
+        async def send(self, request, stream=False):
+            assert stream is True
+            return FakeUpstream()
+
+        async def aclose(self):
+            pass
+
+    monkeypatch.setattr(main.httpx, "AsyncClient", FakeClient)
+
+    response = await client.get(
+        "/stream?id=AgAIf2", headers={"range": "bytes=0-1023"}
+    )
+    assert response.status_code == 206
+    assert response.headers["content-range"] == "bytes 0-1023/380000000"
+    assert response.headers["content-type"] == "audio/mp4"
+    assert response.content == b"CHUNK1CHUNK2"
+
+    # the Range header was forwarded to the bot, and the bot url is used
+    assert requested["headers"].get("Range") == "bytes=0-1023"
+    assert requested["url"] == "https://vault-bot.example.com/stream?id=AgAIf2"
+
+    # the 24h link was minted for the file
+    from app.main import app as fastapi_app
+
+    store = fastapi_app.state.store
+    cursor = await store._db.execute(
+        "SELECT created_at FROM stream_links WHERE file_unique_id = 'AgAIf2'"
+    )
+    row = await cursor.fetchone()
+    assert row is not None and row[0]
+
+
+async def test_stream_unknown_id_404(client) -> None:
+    response = await client.get("/stream?id=AgAIfNope")
+    assert response.status_code == 404
+
+
+async def test_stream_ebook_rejected(client) -> None:
+    response = await client.get("/stream?id=AgAIf4")
+    assert response.status_code == 415

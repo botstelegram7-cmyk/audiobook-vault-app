@@ -72,12 +72,7 @@ class SavedFragment : Fragment(), MainActivity.Refreshable {
         binding.refresh.isRefreshing = true
         sc.launch {
             val marks: List<Bookmark> =
-                runCatching { VaultApp.instance.api.bookmarks() }.getOrElse {
-                    if (it is Api.NoServerConfigured) {
-                        (activity as? MainActivity)?.showServerDialog(isOnboarding = true)
-                    }
-                    emptyList()
-                }
+                runCatching { VaultApp.instance.api.bookmarks() }.getOrElse { emptyList() }
             adapter.submit(marks)
             binding.emptyState.isVisible = marks.isEmpty()
             binding.list.isVisible = marks.isNotEmpty()

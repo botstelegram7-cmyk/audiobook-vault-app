@@ -10,13 +10,21 @@
     android:paddingHorizontal="14dp"
     android:paddingVertical="10dp">
 
-    <ImageView
-        android:id="@+id/cover"
+    <com.google.android.material.card.MaterialCardView
         android:layout_width="56dp"
         android:layout_height="72dp"
-        android:importantForAccessibility="no"
-        android:scaleType="centerCrop"
-        app:shapeAppearanceOverlay="@style/Rounded8" />
+        app:cardBackgroundColor="@color/vault_surface_2"
+        app:cardCornerRadius="8dp"
+        app:cardElevation="0dp">
+
+        <ImageView
+            android:id="@+id/cover"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/bg_cover_placeholder"
+            android:importantForAccessibility="no"
+            android:scaleType="centerCrop" />
+    </com.google.android.material.card.MaterialCardView>
 
     <LinearLayout
         android:layout_width="0dp"
@@ -30,10 +38,10 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:ellipsize="end"
+            android:fontFamily="serif"
             android:maxLines="2"
-            android:textColor="@color/vault_text"
+            android:textColor="?attr/colorOnSurface"
             android:textSize="15sp"
-            android:textStyle="bold"
             tools:text="The Alchemist" />
 
         <TextView
@@ -43,7 +51,7 @@
             android:layout_marginTop="2dp"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textColor="@color/vault_text_dim"
+            android:textColor="?attr/colorOnSurfaceVariant"
             android:textSize="13sp"
             tools:text="Paulo Coelho" />
 
@@ -52,14 +60,15 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:indeterminate="true" />
+            android:indeterminate="true"
+            app:indicatorColor="?attr/colorPrimary" />
 
         <TextView
             android:id="@+id/status"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
-            android:textColor="@color/vault_accent"
+            android:textColor="?attr/colorPrimary"
             android:textSize="12sp"
             tools:text="Downloading… 42%" />
     </LinearLayout>
@@ -71,5 +80,5 @@
         android:background="?attr/selectableItemBackgroundBorderless"
         android:contentDescription="@string/download_delete_confirm"
         android:src="@drawable/ic_close"
-        app:tint="@color/vault_text_dim" />
+        app:tint="?attr/colorOnSurfaceVariant" />
 </LinearLayout>

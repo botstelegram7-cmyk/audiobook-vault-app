@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Vault palette - dark / "library at night" variant. -->
+<resources>
+    <color name="vault_bg">#FF12100D</color>
+    <color name="vault_surface">#FF1B1814</color>
+    <color name="vault_surface_2">#FF262119</color>
+    <color name="vault_primary">#FFC2A15B</color>
+    <color name="vault_primary_dark">#FF8F7439</color>
+    <color name="vault_accent">#FF8FA3B8</color>
+    <color name="vault_text">#FFEFE6D8</color>
+    <color name="vault_text_dim">#FFA89B8A</color>
+    <color name="vault_scrim">#CC12100D</color>
+    <color name="vault_progress">#FF3A332A</color>
+    <color name="vault_shimmer">#FF221E18</color>
+    <color name="vault_shimmer_hi">#FF2E2820</color>
+    <color name="vault_cover_1">#FF2A241B</color>
+    <color name="vault_cover_2">#FF1B1814</color>
+</resources>

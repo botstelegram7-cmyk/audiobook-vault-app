@@ -101,4 +101,7 @@ class Api(private val prefs: Prefs) {
     }
 
     suspend fun stats(): Stats = json.fromJson(getJson("/api/v1/stats", withDevice = false), Stats::class.java)
+
+    suspend fun shelves(limit: Int = 12): Shelves =
+        json.fromJson(getJson("/api/v1/shelves?limit=$limit", withDevice = false), Shelves::class.java)
 }

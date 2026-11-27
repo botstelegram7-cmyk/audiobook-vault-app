@@ -34,9 +34,18 @@ data class FileDetail(
     @SerializedName("file_unique_id") val fileUniqueId: String,
     val title: String = "",
     val author: String = "",
+    val narrator: String = "",
     val kind: String = "other",
+    @SerializedName("file_name") val fileName: String = "",
     @SerializedName("file_size") val fileSize: Long = 0,
     val duration: Long = 0,
+    val language: String = "",
+    val year: Int? = null,
+    val series: String = "",
+    @SerializedName("series_index") val seriesIndex: String = "",
+    val tags: List<String> = emptyList(),
+    val description: String = "",
+    val downloads: Int = 0,
     val streamable: Boolean = false,
     @SerializedName("cover_url") val coverUrl: String? = null,
     @SerializedName("stream_url") val streamUrl: String? = null,
@@ -51,6 +60,8 @@ data class Bookmark(
     val title: String = "",
     val author: String = "",
     val kind: String = "",
+    val duration: Long = 0,
+    @SerializedName("file_size") val fileSize: Long = 0,
     @SerializedName("cover_url") val coverUrl: String? = null,
     val streamable: Boolean = false,
     @SerializedName("updated_at") val updatedAt: String = ""
@@ -70,6 +81,19 @@ data class Stats(
     val kinds: Map<String, Int> = emptyMap(),
     val downloads: Int = 0,
     val backend: String = ""
+)
+
+/** A named shelf (series), author, or genre with a book count. */
+data class ShelfItem(
+    val name: String = "",
+    val count: Int = 0
+)
+
+/** The home-page feeds: top series, authors, genres. */
+data class Shelves(
+    val series: List<ShelfItem> = emptyList(),
+    val authors: List<ShelfItem> = emptyList(),
+    val genres: List<ShelfItem> = emptyList()
 )
 
 /** A file the user has downloaded to this device (for offline playback). */

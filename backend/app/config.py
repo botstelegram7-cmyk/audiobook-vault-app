@@ -14,6 +14,10 @@ SQLITE_DB_PATH    local fallback (the bot's .sqlite3 file) when DATABASE_URL
 BOT_BASE_URL      public base url of the Telegram bot (its webhook), used to
                   build the /stream?id=… audio urls
 BOT_TOKEN         bot token - optional, enables Telegram-thumbnail covers
+PUBLIC_BASE_URL   public base url of THIS service (https://your-vps-host).
+                  Used to build the /stream?id=… audio urls handed to the app.
+                  Leave empty and the service derives it from each request's
+                  Host header (works out of the box on Voroa/Render).
 CORS_ORIGINS      comma-separated allowed origins (default: *)
 PORT              listen port (default: 8000; Render sets this)
 """
@@ -43,6 +47,7 @@ class Settings:
         default_factory=lambda: _env("SQLITE_DB_PATH") or _env("DB_PATH") or "data/vault.sqlite3"
     )
     bot_base_url: str = field(default_factory=lambda: _env("BOT_BASE_URL").rstrip("/"))
+    public_base_url: str = field(default_factory=lambda: _env("PUBLIC_BASE_URL").rstrip("/"))
     bot_token: str = field(default_factory=lambda: _env("BOT_TOKEN"))
     port: int = field(default_factory=lambda: _env_int("PORT", 8000))
     cors_origins: tuple[str, ...] = field(

@@ -1,0 +1,204 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="?android:attr/colorBackground">
+
+    <!-- search bar: hidden until the search icon is tapped -->
+    <LinearLayout
+        android:id="@+id/search_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/screen_pad"
+        android:layout_marginEnd="@dimen/screen_pad"
+        android:layout_marginTop="6dp"
+        android:background="@drawable/bg_card_soft"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="14dp"
+        android:paddingEnd="8dp"
+        android:visibility="gone">
+
+        <EditText
+            android:id="@+id/search_input"
+            android:layout_width="0dp"
+            android:layout_height="44dp"
+            android:layout_weight="1"
+            android:background="@null"
+            android:fontFamily="serif"
+            android:hint="@string/search_hint"
+            android:imeOptions="actionSearch"
+            android:inputType="text"
+            android:maxLines="1"
+            android:textColor="?attr/colorOnSurface"
+            android:textColorHint="?attr/colorOnSurfaceVariant"
+            android:textSize="16sp" />
+
+        <ImageButton
+            android:id="@+id/search_close"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/search_clear"
+            android:src="@drawable/ic_close"
+            app:tint="?attr/colorOnSurfaceVariant" />
+    </LinearLayout>
+
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/home_list"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clipToPadding="false"
+        android:overScrollMode="never"
+        android:paddingTop="14dp"
+        android:paddingBottom="24dp" />
+
+    <!-- skeleton: mirrors the real home layout so nothing jumps -->
+    <ScrollView
+        android:id="@+id/home_skeleton"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:fillViewport="true"
+        android:overScrollMode="never"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="@dimen/screen_pad">
+
+            <dev.serena.vault.ui.shimmer.ShimmerView
+                android:layout_width="220dp"
+                android:layout_height="34dp" />
+
+            <dev.serena.vault.ui.shimmer.ShimmerView
+                android:layout_width="150dp"
+                android:layout_height="14dp"
+                android:layout_marginTop="8dp" />
+
+            <dev.serena.vault.ui.shimmer.ShimmerView
+                android:layout_width="170dp"
+                android:layout_height="15dp"
+                android:layout_marginTop="26dp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:orientation="horizontal">
+
+                <dev.serena.vault.ui.shimmer.ShimmerView
+                    android:layout_width="112dp"
+                    android:layout_height="168dp" />
+
+                <dev.serena.vault.ui.shimmer.ShimmerView
+                    android:layout_width="112dp"
+                    android:layout_height="168dp"
+                    android:layout_marginStart="14dp" />
+
+                <dev.serena.vault.ui.shimmer.ShimmerView
+                    android:layout_width="112dp"
+                    android:layout_height="168dp"
+                    android:layout_marginStart="14dp" />
+            </LinearLayout>
+
+            <dev.serena.vault.ui.shimmer.ShimmerView
+                android:layout_width="170dp"
+                android:layout_height="15dp"
+                android:layout_marginTop="30dp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:orientation="horizontal">
+
+                <dev.serena.vault.ui.shimmer.ShimmerView
+                    android:layout_width="96dp"
+                    android:layout_height="34dp" />
+
+                <dev.serena.vault.ui.shimmer.ShimmerView
+                    android:layout_width="120dp"
+                    android:layout_height="34dp"
+                    android:layout_marginStart="10dp" />
+
+                <dev.serena.vault.ui.shimmer.ShimmerView
+                    android:layout_width="84dp"
+                    android:layout_height="34dp"
+                    android:layout_marginStart="10dp" />
+
+                <dev.serena.vault.ui.shimmer.ShimmerView
+                    android:layout_width="110dp"
+                    android:layout_height="34dp"
+                    android:layout_marginStart="10dp" />
+            </LinearLayout>
+
+            <dev.serena.vault.ui.shimmer.ShimmerView
+                android:layout_width="190dp"
+                android:layout_height="15dp"
+                android:layout_marginTop="30dp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:orientation="vertical">
+
+                <dev.serena.vault.ui.shimmer.ShimmerView
+                    android:layout_width="match_parent"
+                    android:layout_height="72dp" />
+
+                <dev.serena.vault.ui.shimmer.ShimmerView
+                    android:layout_width="match_parent"
+                    android:layout_height="72dp"
+                    android:layout_marginTop="10dp" />
+
+                <dev.serena.vault.ui.shimmer.ShimmerView
+                    android:layout_width="match_parent"
+                    android:layout_height="72dp"
+                    android:layout_marginTop="10dp" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+
+    <!-- connection failed -->
+    <LinearLayout
+        android:id="@+id/home_error"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="32dp"
+        android:visibility="gone">
+
+        <ImageView
+            android:layout_width="56dp"
+            android:layout_height="56dp"
+            android:alpha="0.55"
+            android:contentDescription="@null"
+            android:src="@drawable/ic_empty"
+            app:tint="?attr/colorOnSurfaceVariant" />
+
+        <TextView
+            android:id="@+id/home_error_text"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:fontFamily="serif"
+            android:gravity="center"
+            android:text="@string/connection_failed"
+            android:textColor="?attr/colorOnSurface"
+            android:textSize="18sp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/home_retry"
+            style="@style/ButtonGhost"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:minHeight="44dp"
+            android:text="@string/try_again" />
+    </LinearLayout>
+</FrameLayout>

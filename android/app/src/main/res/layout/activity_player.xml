@@ -1,126 +1,282 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!--
+  The player - a page from the book, not a music player.
+  Cover + title + narration line, then quiet controls.
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/black"
-    android:orientation="vertical">
-
-    <ImageButton
-        android:id="@+id/btn_close"
-        android:layout_width="44dp"
-        android:layout_height="44dp"
-        android:layout_gravity="start"
-        android:layout_margin="4dp"
-        android:background="?attr/selectableItemBackgroundBorderless"
-        android:contentDescription="@string/cancel"
-        android:src="@drawable/ic_close"
-        app:tint="@color/vault_text" />
-
-    <ImageView
-        android:id="@+id/cover"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:importantForAccessibility="no"
-        android:padding="24dp"
-        android:scaleType="centerCrop" />
+    android:background="?android:attr/colorBackground">
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:paddingHorizontal="20dp">
+        android:layout_height="match_parent"
+        android:orientation="vertical">
 
+        <!-- top bar -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="?attr/actionBarSize"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp">
+
+            <ImageButton
+                android:id="@+id/player_back"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/cancel"
+                android:src="@drawable/ic_close"
+                android:tint="?attr/colorOnSurface" />
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:fontFamily="serif"
+                android:gravity="center"
+                android:letterSpacing="0.14"
+                android:text="@string/player_now_playing"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:textSize="12sp" />
+
+            <ImageButton
+                android:id="@+id/btn_bookmark"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/action_bookmark"
+                android:src="@drawable/ic_bookmark"
+                android:tint="?attr/colorOnSurface" />
+
+            <ImageButton
+                android:id="@+id/btn_download"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/action_download"
+                android:src="@drawable/ic_download"
+                android:tint="?attr/colorOnSurface" />
+        </LinearLayout>
+
+        <!-- cover -->
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="224dp"
+            android:layout_height="336dp"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginTop="10dp"
+            app:cardBackgroundColor="@color/vault_surface_2"
+            app:cardCornerRadius="14dp"
+            app:cardElevation="6dp">
+
+            <ImageView
+                android:id="@+id/cover"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@drawable/bg_cover_placeholder"
+                android:contentDescription="@null"
+                android:scaleType="centerCrop" />
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- title + narration line -->
         <TextView
             android:id="@+id/title"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginStart="28dp"
+            android:layout_marginEnd="28dp"
+            android:layout_marginTop="26dp"
             android:ellipsize="end"
-            android:maxLines="1"
-            android:textColor="@color/vault_text"
-            android:textSize="20sp"
-            android:textStyle="bold"
-            tools:text="The Silent Patient" />
+            android:fontFamily="serif"
+            android:gravity="center"
+            android:maxLines="2"
+            android:textColor="?attr/colorOnSurface"
+            android:textSize="23sp" />
 
         <TextView
             android:id="@+id/author"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
+            android:layout_marginStart="28dp"
+            android:layout_marginEnd="28dp"
+            android:layout_marginTop="6dp"
             android:ellipsize="end"
+            android:fontFamily="serif"
+            android:gravity="center"
             android:maxLines="1"
-            android:textColor="@color/vault_text_dim"
-            android:textSize="14sp"
-            tools:text="Alex Michaelides" />
+            android:textColor="?attr/colorOnSurfaceVariant"
+            android:textSize="14sp" />
 
+        <!-- seek -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
+            android:layout_marginStart="30dp"
+            android:layout_marginEnd="30dp"
+            android:layout_marginTop="26dp"
+            android:orientation="vertical">
+
+            <SeekBar
+                android:id="@+id/player_seek"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:max="1000"
+                android:progressTint="?attr/colorPrimary"
+                android:thumbTint="?attr/colorPrimary" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/player_time_current"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="0:00"
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/player_time_total"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="end"
+                    android:text="0:00"
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:textSize="12sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- main transport: −15  ▶  +15 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <ImageButton
+                android:id="@+id/btn_back_15"
+                android:layout_width="64dp"
+                android:layout_height="64dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/sleep_title"
+                android:src="@drawable/ic_back_15"
+                android:tint="?attr/colorOnSurface"
+                android:scaleX="1.35"
+                android:scaleY="1.35" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_play"
+                style="@style/ButtonPrimary"
+                android:layout_width="84dp"
+                android:layout_height="84dp"
+                android:layout_marginStart="28dp"
+                android:layout_marginEnd="28dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                app:cornerRadius="42dp"
+                app:icon="@drawable/ic_play"
+                app:iconGravity="textStart"
+                app:iconPadding="0dp"
+                app:iconSize="40dp"
+                app:iconTint="?attr/colorOnPrimary" />
+
+            <ImageButton
+                android:id="@+id/btn_fwd_15"
+                android:layout_width="64dp"
+                android:layout_height="64dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/sleep_title"
+                android:src="@drawable/ic_fwd_15"
+                android:tint="?attr/colorOnSurface"
+                android:scaleX="1.35"
+                android:scaleY="1.35" />
+        </LinearLayout>
+
+        <!-- secondary row: −30 · speed · +30 · sleep -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
             android:gravity="center"
             android:orientation="horizontal">
 
             <ImageButton
                 android:id="@+id/btn_back_30"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
+                android:layout_width="56dp"
+                android:layout_height="56dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="30 seconds back"
+                android:contentDescription="@string/sleep_title"
                 android:src="@drawable/ic_back_30"
-                app:tint="@color/vault_primary" />
+                android:tint="?attr/colorOnSurfaceVariant" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btn_speed"
                 style="@style/Widget.Material3.Button.TextButton"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:text="1x"
-                android:textColor="@color/vault_primary" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btn_sleep"
-                style="@style/Widget.Material3.Button.TextButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="😴"
-                android:textColor="@color/vault_primary" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btn_bookmark"
-                style="@style/Widget.Material3.Button.TextButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="8dp"
-                android:text="@string/save_bookmark"
-                android:textColor="@color/vault_primary" />
+                android:layout_marginStart="14dp"
+                android:minHeight="44dp"
+                android:text="1.0×"
+                android:textColor="?attr/colorOnSurface"
+                app:icon="@drawable/ic_speed"
+                app:iconTint="?attr/colorOnSurface" />
 
             <ImageButton
                 android:id="@+id/btn_fwd_30"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
+                android:layout_width="56dp"
+                android:layout_height="56dp"
+                android:layout_marginStart="14dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="30 seconds forward"
+                android:contentDescription="@string/sleep_title"
                 android:src="@drawable/ic_fwd_30"
-                app:tint="@color/vault_primary" />
+                android:tint="?attr/colorOnSurfaceVariant" />
+
+            <ImageButton
+                android:id="@+id/btn_sleep"
+                android:layout_width="56dp"
+                android:layout_height="56dp"
+                android:layout_marginStart="14dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/sleep_title"
+                android:src="@drawable/ic_sleep"
+                android:tint="?attr/colorOnSurfaceVariant" />
         </LinearLayout>
 
-        <androidx.media3.ui.PlayerView
-            android:id="@+id/player_view"
+        <Space
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
+        <!-- quiet footer line -->
+        <TextView
+            android:id="@+id/player_footer"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            app:show_buffering="always"
-            app:use_controller="true" />
-
-        <ProgressBar
-            android:id="@+id/progressBar"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="center"
-            android:layout_marginTop="8dp"
+            android:layout_marginStart="30dp"
+            android:layout_marginEnd="30dp"
+            android:layout_marginBottom="18dp"
+            android:ellipsize="end"
+            android:fontFamily="serif"
+            android:gravity="center"
+            android:maxLines="1"
+            android:textColor="?attr/colorOnSurfaceVariant"
+            android:textSize="12sp"
             android:visibility="gone" />
     </LinearLayout>
-</LinearLayout>
+
+    <ProgressBar
+        android:id="@+id/progressBar"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:layout_gravity="center"
+        android:indeterminateTint="?attr/colorPrimary"
+        android:visibility="gone" />
+</FrameLayout>

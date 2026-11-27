@@ -34,4 +34,10 @@ object Format {
         return if (h > 0) "${h}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}"
         else "${m}:${s.toString().padStart(2, '0')}"
     }
+
+    /** seconds → "1:24:36" (the player's clock form). */
+    fun clock(seconds: Long): String = durationMs(seconds * 1000)
+
+    /** seconds → compact "1h 24m" / "24m" for cards and badges. */
+    fun clockShort(seconds: Long): String = duration(seconds)
 }

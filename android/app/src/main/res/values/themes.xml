@@ -1,26 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  The Vault theme - light / "physical book" variant (values).
+  The dark / "library at night" variant lives in values-night/themes.xml.
+  Colors reference the adaptive names in colors.xml.
+-->
 <resources>
-    <style name="Theme.Vault" parent="Theme.Material3.Dark.NoActionBar">
+    <style name="Theme.Vault" parent="Theme.Material3.Light.NoActionBar">
         <item name="colorPrimary">@color/vault_primary</item>
-        <item name="colorOnPrimary">@color/black</item>
+        <item name="colorOnPrimary">@color/white</item>
         <item name="colorPrimaryContainer">@color/vault_surface_2</item>
         <item name="colorOnPrimaryContainer">@color/vault_text</item>
         <item name="colorSecondary">@color/vault_accent</item>
-        <item name="colorOnSecondary">@color/black</item>
+        <item name="colorOnSecondary">@color/white</item>
         <item name="android:colorBackground">@color/vault_bg</item>
         <item name="colorSurface">@color/vault_surface</item>
         <item name="colorOnSurface">@color/vault_text</item>
         <item name="colorSurfaceVariant">@color/vault_surface_2</item>
         <item name="colorOnSurfaceVariant">@color/vault_text_dim</item>
+        <item name="colorOutline">@color/vault_text_dim</item>
         <item name="android:windowBackground">@color/vault_bg</item>
         <item name="android:statusBarColor">@color/vault_bg</item>
         <item name="android:navigationBarColor">@color/vault_bg</item>
-        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:fontFamily">sans-serif</item>
     </style>
 
-    <style name="Theme.Vault.Player">
-        <item name="android:windowBackground">@color/black</item>
-        <item name="android:statusBarColor">@color/black</item>
-        <item name="android:navigationBarColor">@color/black</item>
+    <style name="Theme.Vault.Player" parent="Theme.Vault">
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
 </resources>

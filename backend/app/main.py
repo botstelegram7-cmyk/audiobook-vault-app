@@ -2,8 +2,10 @@
 
 A companion of the Telegram audiobook bot: it shares the bot's database
 (the SAME MongoDB in production) and exposes the catalog to the Android
-app.  Audio bytes never touch this service - the app streams directly from
-the bot's ``/stream?id=…`` endpoint (this API only mints the 24h link).
+app.  The app only ever talks to THIS one service: ``/stream?id=…`` here
+proxies the bot's own Range-capable stream endpoint (after minting the
+24h link in the bot's ``stream_links`` collection), so the phone needs a
+single base url - the one this service is deployed at.
 
 Endpoints (prefix ``/api/v1``):
 
@@ -12,18 +14,24 @@ Endpoints (prefix ``/api/v1``):
 * ``GET    /bookmarks``        this device's saved positions (X-Device-Id)
 * ``PUT    /bookmarks/{fid}``  save/update a position
 * ``DELETE /bookmarks/{fid}``  remove one
+* ``GET    /shelves``          home-page feeds: top series, authors, genres
 * ``GET    /stats``            catalog counters
+* ``GET    /stream?id=…``      audio bytes (Range-capable bot proxy)
 * ``GET    /healthz``          Render health check (root level)
 """
 from __future__ import annotations
 
+import json
 import logging
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import FastAPI, Header, HTTPException, Query
+import httpx
+from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
+from urllib.parse import quote
 
 from . import covers
 from .config import load_settings
@@ -57,10 +65,25 @@ def _file_public(record: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _stream_url(settings: Any, fid: str) -> str:
-    from urllib.parse import quote
+def _public_base(settings: Any, request: Request) -> str:
+    """The public origin of THIS service.
 
-    return f"{settings.bot_base_url}/stream?id={quote(str(fid), safe='')}"
+    Explicit ``PUBLIC_BASE_URL`` wins (behind a reverse proxy where the
+    request Host is an internal name); otherwise derive from the request.
+    """
+    explicit = getattr(settings, "public_base_url", "") or ""
+    if explicit:
+        return explicit.rstrip("/")
+    return str(request.base_url).rstrip("/")
+
+
+def _stream_url(settings: Any, request: Request, fid: str) -> str:
+    """The audio url handed to the app - always THIS service's /stream.
+
+    The phone therefore needs exactly one base url (the one it is already
+    talking to for the API); the bot's own url stays a server-side secret.
+    """
+    return f"{_public_base(settings, request)}/stream?id={quote(str(fid), safe='')}"
 
 
 class BookmarkIn(BaseModel):
@@ -124,6 +147,7 @@ async def stats() -> dict[str, Any]:
 
 @app.get("/api/v1/files")
 async def list_files(
+    request: Request,
     q: str = Query(default="", max_length=120),
     kind: str | None = Query(default=None, max_length=20),
     order: str = Query(default="recent"),
@@ -143,7 +167,7 @@ async def list_files(
         item["cover_url"] = await covers.resolve_cover(
             store, row, bot_token=settings.bot_token
         )
-        item["stream_url"] = _stream_url(settings, row["file_unique_id"]) if (
+        item["stream_url"] = _stream_url(settings, request, row["file_unique_id"]) if (
             item["streamable"] and settings.bot_base_url
         ) else ""
         files.append(item)
@@ -153,6 +177,7 @@ async def list_files(
 @app.get("/api/v1/files/{file_unique_id}")
 async def file_detail(
     file_unique_id: str,
+    request: Request,
     x_device_id: str | None = Header(default=None),
 ) -> dict[str, Any]:
     store: Any = app.state.store
@@ -176,7 +201,7 @@ async def file_detail(
     if item["streamable"] and settings.bot_base_url:
         # mint/refresh the 24h stream link so the player URL is always fresh
         await store.ensure_stream_link(file_unique_id)
-        item["stream_url"] = _stream_url(settings, file_unique_id)
+        item["stream_url"] = _stream_url(settings, request, file_unique_id)
     else:
         item["stream_url"] = ""
     return item
@@ -184,12 +209,81 @@ async def file_detail(
 
 @app.get("/api/v1/search")
 async def search(
+    request: Request,
     q: str = Query(min_length=1, max_length=120),
     kind: str | None = Query(default=None, max_length=20),
     limit: int = Query(default=30, ge=1, le=100),
 ) -> dict[str, Any]:
     """Convenience alias of /files?q=… for the app's search box."""
-    return await list_files(q=q, kind=kind, order="recent", limit=limit, offset=0)
+    return await list_files(
+        request, q=q, kind=kind, order="recent", limit=limit, offset=0
+    )
+
+
+@app.get("/api/v1/shelves")
+async def shelves(limit: int = Query(default=12, ge=1, le=50)) -> dict[str, Any]:
+    """Home-page feeds: the top series ("your shelves"), authors and genres."""
+    store: Any = app.state.store
+    return await store.shelves(limit)
+
+
+@app.get("/stream")
+async def stream_media(
+    request: Request,
+    id: str = Query(min_length=1, max_length=128),
+) -> Any:
+    """Audio bytes - the app's ONLY audio url.
+
+    Mints/refreshes the 24h link in the bot's ``stream_links`` collection,
+    then proxies the bot's Range-capable ``/stream`` so seeking works.  The
+    bot's real base url is a server-side secret and never reaches the app.
+    """
+    store: Any = app.state.store
+    settings: Any = app.state.settings
+    record = await store.get_file(id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="file not found")
+    if not is_streamable(record):
+        raise HTTPException(status_code=415, detail="not streamable")
+    if not settings.bot_base_url:
+        raise HTTPException(status_code=503, detail="bot not configured")
+
+    await store.ensure_stream_link(id)
+    bot_url = f"{settings.bot_base_url}/stream?id={quote(str(id), safe='')}"
+
+    upstream_headers = {"Range": request.headers["range"]} if "range" in request.headers else {}
+    client = httpx.AsyncClient(
+        follow_redirects=True,
+        timeout=httpx.Timeout(30.0, read=900.0),  # long reads: big audiobooks
+    )
+    try:
+        upstream = await client.send(
+            client.build_request("GET", bot_url, headers=upstream_headers),
+            stream=True,
+        )
+    except httpx.HTTPError as exc:
+        await client.aclose()
+        raise HTTPException(status_code=502, detail=f"upstream stream failed: {exc.__class__.__name__}")
+
+    passthrough = ("content-type", "content-range", "accept-ranges", "content-length")
+    headers = {
+        key: upstream.headers[key]
+        for key in passthrough
+        if key in upstream.headers
+    }
+    headers.setdefault("accept-ranges", "bytes")
+
+    async def pipe():
+        try:
+            async for chunk in upstream.aiter_bytes(1024 * 256):
+                yield chunk
+        finally:
+            await upstream.aclose()
+            await client.aclose()
+
+    return StreamingResponse(
+        pipe(), status_code=upstream.status_code, headers=headers
+    )
 
 
 @app.get("/api/v1/bookmarks")

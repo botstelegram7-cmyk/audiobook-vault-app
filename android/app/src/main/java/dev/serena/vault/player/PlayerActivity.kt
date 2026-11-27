@@ -6,28 +6,30 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.widget.PopupMenu
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.widget.PopupMenu
 import androidx.core.view.isVisible
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
-import androidx.media3.ui.PlayerView
 import coil.load
 import dev.serena.vault.R
 import dev.serena.vault.VaultApp
 import dev.serena.vault.databinding.ActivityPlayerBinding
 import dev.serena.vault.net.FileDetail
+import dev.serena.vault.util.Format
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import java.io.File
 
 /**
- * The full-screen player: cover, title/author, Media3 PlayerView (seek,
- * scrub, standard controls) plus the vault extras - skip ±30 s, speed,
- * sleep timer and "save bookmark".
+ * The player - a page from the book, not a music player.
+ *
+ * Large cover, serif title, the narration line, a quiet seek bar and
+ * −15s ▶/⏸ +15s with −30/+30, speed, sleep timer, bookmark and download.
  *
  * Playback itself lives in [PlayerService] (foreground, notification
  * controls) - this screen is a view bound to that MediaSession.
@@ -40,6 +42,8 @@ class PlayerActivity : AppCompatActivity() {
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val handler = Handler(Looper.getMainLooper())
     private var autoSaveRunnable: Runnable? = null
+    private var tickRunnable: Runnable? = null
+    private var seeking = false
 
     private fun serviceComponent(): ComponentName =
         ComponentName(this, PlayerService::class.java)
@@ -50,15 +54,42 @@ class PlayerActivity : AppCompatActivity() {
         setContentView(binding.root)
         supportActionBar?.hide()
 
-        binding.btnClose.setOnClickListener { finish() }
+        binding.playerBack.setOnClickListener { finish() }
+        binding.btnBack15.setOnClickListener { PlayerService.skip(this, -15_000) }
+        binding.btnFwd15.setOnClickListener { PlayerService.skip(this, 15_000) }
         binding.btnBack30.setOnClickListener { PlayerService.skip(this, -30_000) }
         binding.btnFwd30.setOnClickListener { PlayerService.skip(this, 30_000) }
         binding.btnSpeed.setOnClickListener { showSpeedMenu() }
         binding.btnSleep.setOnClickListener { showSleepMenu() }
         binding.btnBookmark.setOnClickListener { PlayerService.saveBookmark(this) }
+        binding.btnDownload.setOnClickListener { onDownload() }
+        binding.btnPlay.setOnClickListener { togglePlay() }
 
-        binding.playerView.setUseController(true)
-        binding.playerView.setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
+        // custom seek bar (no PlayerView chrome - keep it book-quiet)
+        binding.playerSeek.setOnSeekBarChangeListener(
+            object : android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(
+                    sb: android.widget.SeekBar,
+                    progress: Int,
+                    fromUser: Boolean
+                ) {
+                    if (fromUser) {
+                        binding.playerTimeCurrent.text =
+                            Format.clock((progress / 1000f * totalMs()).toLong())
+                    }
+                }
+
+                override fun onStartTrackingTouch(sb: android.widget.SeekBar) {
+                    seeking = true
+                }
+
+                override fun onStopTrackingTouch(sb: android.widget.SeekBar) {
+                    seeking = false
+                    val target = (sb.progress / 1000f * totalMs()).toLong()
+                    controller?.seekTo(target)
+                }
+            }
+        )
 
         val fid = intent.getStringExtra(EXTRA_FID)
         val localPath = intent.getStringExtra(EXTRA_LOCAL_PATH)
@@ -67,6 +98,8 @@ class PlayerActivity : AppCompatActivity() {
         intent.getStringExtra(EXTRA_COVER)?.let { binding.cover.load(it) }
         if (!fid.isNullOrBlank()) loadDetailAndPlay(fid, localPath)
     }
+
+    private fun totalMs(): Long = controller?.duration?.takeIf { it > 0 } ?: 0L
 
     private fun loadDetailAndPlay(fid: String, localPath: String?) {
         val act = this
@@ -91,6 +124,15 @@ class PlayerActivity : AppCompatActivity() {
             binding.title.text = d.title.ifBlank { act.getString(R.string.untitled) }
             binding.author.text = d.author
             d.coverUrl?.let { url -> binding.cover.load(url) }
+            val parts =
+                buildList {
+                    if (d.narrator.isNotBlank()) add("Narrated by ${d.narrator}")
+                    if (d.series.isNotBlank()) add(d.series)
+                }
+            if (parts.isNotEmpty()) {
+                binding.playerFooter.isVisible = true
+                binding.playerFooter.text = parts.joinToString("  ·  ")
+            }
             val local = localPath?.let { File(it) }
             if (local != null && local.exists()) {
                 act.startWithLocal(fid, local)
@@ -123,6 +165,41 @@ class PlayerActivity : AppCompatActivity() {
         )
     }
 
+    private fun onDownload() {
+        val d = detail ?: return
+        val downloads = VaultApp.instance.downloads
+        if (!d.streamable) {
+            Toast.makeText(this, R.string.not_streamable, Toast.LENGTH_LONG).show()
+            return
+        }
+        if (downloads.isDownloading(d.fileUniqueId)) {
+            downloads.cancel(d.fileUniqueId)
+            return
+        }
+        val url = d.streamUrl
+        if (url.isNullOrBlank()) {
+            Toast.makeText(this, R.string.network_error, Toast.LENGTH_LONG).show()
+            return
+        }
+        downloads.start(
+            dev.serena.vault.net.DownloadRecord(
+                fileUniqueId = d.fileUniqueId,
+                title = d.title,
+                author = d.author,
+                kind = d.kind,
+                fileName = d.fileName,
+                fileSize = d.fileSize,
+                duration = d.duration,
+                coverUrl = d.coverUrl,
+                status = dev.serena.vault.net.DownloadRecord.STATUS_DOWNLOADING
+            ),
+            url
+        )
+        Toast.makeText(this, R.string.download_started, Toast.LENGTH_SHORT).show()
+    }
+
+    // ── MediaController binding ───────────────────────────────────────── #
+
     override fun onStart() {
         super.onStart()
         val act = this
@@ -143,8 +220,9 @@ class PlayerActivity : AppCompatActivity() {
                     }
                     act.runOnUiThread {
                         controller = built
-                        binding.playerView.player = built
+                        updatePlayIcon()
                         startAutoSave()
+                        startTick()
                     }
                 } catch (e: Exception) {
                     // service not reachable yet - the player screen will retry
@@ -156,10 +234,52 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onStop() {
         stopAutoSave()
-        binding.playerView.player = null
+        stopTick()
         controller?.release()
         controller = null
         super.onStop()
+    }
+
+    private fun updatePlayIcon() {
+        val playing = controller?.isPlaying == true
+        binding.btnPlay.setIconResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play)
+    }
+
+    private fun togglePlay() {
+        val c = controller ?: return
+        c.playWhenReady = !c.isPlaying
+        updatePlayIcon()
+    }
+
+    /** Keeps the seek bar + times + play icon in sync with the session. */
+    private fun startTick() {
+        stopTick()
+        val runnable =
+            object : Runnable {
+                override fun run() {
+                    val c = controller
+                    if (c != null) {
+                        if (!seeking) {
+                            val total = c.duration.coerceAtLeast(1)
+                            val pos = c.getCurrentPosition()
+                            binding.playerSeek.progress =
+                                ((pos * 1000f / total).toInt()).coerceIn(0, 1000)
+                        }
+                        binding.playerTimeCurrent.text =
+                            Format.clock(c.getCurrentPosition() / 1000)
+                        binding.playerTimeTotal.text = Format.clock(c.duration / 1000)
+                        updatePlayIcon()
+                    }
+                    handler.postDelayed(this, 500)
+                }
+            }
+        tickRunnable = runnable
+        handler.postDelayed(runnable, 300)
+    }
+
+    private fun stopTick() {
+        tickRunnable?.let { handler.removeCallbacks(it) }
+        tickRunnable = null
     }
 
     private fun startAutoSave() {
@@ -180,14 +300,16 @@ class PlayerActivity : AppCompatActivity() {
         autoSaveRunnable = null
     }
 
+    // ── menus ─────────────────────────────────────────────────────────── #
+
     private fun showSpeedMenu() {
         val popup = PopupMenu(this, binding.btnSpeed)
         val speeds = floatArrayOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
-        speeds.forEachIndexed { i, s -> popup.menu.add(0, i, i, "${s}x") }
+        speeds.forEachIndexed { i, s -> popup.menu.add(0, i, i, "%.2f×".format(s).trimEnd('0').trimEnd('.')) }
         popup.setOnMenuItemClickListener { item ->
             val speed = speeds[item.itemId]
             PlayerService.setSpeed(this, speed)
-            binding.btnSpeed.text = "${speed}x"
+            binding.btnSpeed.text = "%.1f×".format(speed)
             true
         }
         popup.show()
@@ -195,20 +317,27 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun showSleepMenu() {
         val popup = PopupMenu(this, binding.btnSleep)
-        val options = listOf(
-            getString(R.string.sleep_off) to 0,
-            "15 min" to 15,
-            "30 min" to 30,
-            "60 min" to 60
-        )
+        val options =
+            listOf(
+                getString(R.string.sleep_off) to 0,
+                getString(R.string.sleep_15) to 15,
+                getString(R.string.sleep_30) to 30,
+                getString(R.string.sleep_60) to 60
+            )
         options.forEachIndexed { i, (label, _) -> popup.menu.add(0, i, i, label) }
         popup.setOnMenuItemClickListener { item ->
-            PlayerService.sleepTimer(this, options[item.itemId].second)
-            binding.btnSleep.text =
-                if (options[item.itemId].second == 0) "😴" else "😴 ${options[item.itemId].second}m"
+            val minutes = options[item.itemId].second
+            PlayerService.sleepTimer(this, minutes)
+            val msg = if (minutes == 0) getString(R.string.sleep_off) else "${minutes} min"
+            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
             true
         }
         popup.show()
+    }
+
+    override fun onDestroy() {
+        uiScope.cancel()
+        super.onDestroy()
     }
 
     companion object {

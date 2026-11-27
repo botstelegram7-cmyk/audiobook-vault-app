@@ -6,15 +6,15 @@
     android:orientation="vertical">
 
     <TextView
+        style="@style/TextSectionTitle"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:paddingHorizontal="16dp"
-        android:paddingTop="12dp"
-        android:paddingBottom="4dp"
+        android:paddingStart="@dimen/screen_pad"
+        android:paddingEnd="@dimen/screen_pad"
+        android:paddingTop="14dp"
+        android:paddingBottom="6dp"
         android:text="@string/tab_saved"
-        android:textColor="@color/vault_text"
-        android:textSize="18sp"
-        android:textStyle="bold" />
+        android:textSize="18sp" />
 
     <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
         android:id="@+id/refresh"
@@ -30,15 +30,84 @@
             android:paddingBottom="16dp" />
     </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
 
+    <!-- skeleton rows while bookmarks load -->
+    <LinearLayout
+        android:id="@+id/skeleton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingHorizontal="14dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <dev.serena.vault.ui.shimmer.ShimmerView
+                android:layout_width="56dp"
+                android:layout_height="72dp" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <dev.serena.vault.ui.shimmer.ShimmerView
+                    android:layout_width="180dp"
+                    android:layout_height="15dp" />
+
+                <dev.serena.vault.ui.shimmer.ShimmerView
+                    android:layout_width="120dp"
+                    android:layout_height="12dp"
+                    android:layout_marginTop="7dp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <dev.serena.vault.ui.shimmer.ShimmerView
+                android:layout_width="56dp"
+                android:layout_height="72dp" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <dev.serena.vault.ui.shimmer.ShimmerView
+                    android:layout_width="160dp"
+                    android:layout_height="15dp" />
+
+                <dev.serena.vault.ui.shimmer.ShimmerView
+                    android:layout_width="130dp"
+                    android:layout_height="12dp"
+                    android:layout_marginTop="7dp" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+
     <TextView
         android:id="@+id/empty_state"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
+        android:fontFamily="serif"
         android:gravity="center"
         android:padding="32dp"
         android:text="@string/empty_saved"
-        android:textColor="@color/vault_text_dim"
+        android:textColor="?attr/colorOnSurfaceVariant"
         android:textSize="15sp"
         android:visibility="gone" />
 </LinearLayout>

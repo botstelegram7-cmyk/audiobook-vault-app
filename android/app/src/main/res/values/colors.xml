@@ -1,14 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  The Vault palette - "a private digital library".
+  This file is the LIGHT / "physical book" variant (paper + ink + dark brass).
+  The dark / "library at night" variant lives in values-night/colors.xml.
+  Layouts reference the names below and adapt automatically.
+-->
 <resources>
-    <color name="vault_bg">#141118</color>
-    <color name="vault_surface">#1E1926</color>
-    <color name="vault_surface_2">#282033</color>
-    <color name="vault_primary">#E2A8C8</color>
-    <color name="vault_primary_dark">#B9779E</color>
-    <color name="vault_accent">#8FD3C7</color>
-    <color name="vault_text">#F6F1F5</color>
-    <color name="vault_text_dim">#A79CAE</color>
-    <color name="vault_scrim">#99141118</color>
+    <color name="vault_bg">#FFF6F1E7</color>
+    <color name="vault_surface">#FFFDFAF4</color>
+    <color name="vault_surface_2">#FFF0E9DC</color>
+    <color name="vault_primary">#FF8C6D2F</color>
+    <color name="vault_primary_dark">#FF6E5523</color>
+    <color name="vault_accent">#FF5E7288</color>
+    <color name="vault_text">#FF2A2521</color>
+    <color name="vault_text_dim">#FF6E655B</color>
+    <color name="vault_scrim">#CCF6F1E7</color>
+    <color name="vault_progress">#FFDCD2BF</color>
+    <color name="vault_shimmer">#FFE9E1D2</color>
+    <color name="vault_shimmer_hi">#FFF3ECDE</color>
+    <color name="vault_cover_1">#FFE5DCC9</color>
+    <color name="vault_cover_2">#FFD8CDB6</color>
+
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
 </resources>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generous spacing - the calm, uncluttered rhythm of the library. -->
+<resources>
+    <dimen name="screen_pad">20dp</dimen>
+    <dimen name="section_gap">28dp</dimen>
+    <dimen name="row_gap">14dp</dimen>
+    <dimen name="card_gap">12dp</dimen>
+    <dimen name="cover_w_row">112dp</dimen>
+    <dimen name="cover_h_row">168dp</dimen>
+    <dimen name="cover_w_grid">0dp</dimen>
+    <dimen name="chip_h">34dp</dimen>
+</resources>

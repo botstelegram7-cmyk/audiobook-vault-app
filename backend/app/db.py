@@ -58,6 +58,9 @@ FILE_FIELDS = (
 
 #: audio/video kinds the player can play (+ the bot's streamable rule)
 AUDIO_KINDS = {"audio", "video", "archive"}
+
+#: tags that are format labels, not genres - filtered out of the "genres" feed
+KIND_LABEL_TAGS = {"audio", "audiobook", "ebook", "video", "book", "mp3", "m4b"}
 STREAMABLE_EXTENSIONS = (
     ".mp3",
     ".m4a",
@@ -141,6 +144,7 @@ class Store(Protocol):
     async def count_files(self, query: str, *, kind: str | None = None) -> int: ...
     async def get_file(self, file_unique_id: str) -> dict[str, Any] | None: ...
     async def stats(self) -> dict[str, Any]: ...
+    async def shelves(self, limit: int) -> dict[str, Any]: ...
 
     # stream links (shared with the bot - the bot's schema) -------------- #
     async def ensure_stream_link(self, file_unique_id: str) -> str: ...
@@ -358,6 +362,60 @@ class MongoStore:
             "downloads": total_downloads,
             "db_latency_ms": round(self.latency_ms, 1),
             "backend": self.backend,
+        }
+
+    async def shelves(self, limit: int) -> dict[str, Any]:
+        """Home-page feeds: top series ("shelves"), authors, and genres (tags)."""
+
+        def _rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+            return [
+                {"name": str(r["_id"]), "count": int(r.get("n") or 0)}
+                for r in rows
+                if r.get("_id") not in (None, "")
+            ]
+
+        series_rows: list[dict[str, Any]] = []
+        cursor = self.db["files"].aggregate(
+            [
+                {"$match": {"series": {"$ne": "", "$ne": None}}},
+                {"$group": {"_id": "$series", "n": {"$sum": 1}, "newest": {"$max": "$created_at"}}},
+                {"$sort": {"n": -1, "newest": -1}},
+                {"$limit": limit},
+            ]
+        )
+        async for r in cursor:
+            series_rows.append(r)
+
+        author_rows: list[dict[str, Any]] = []
+        cursor = self.db["files"].aggregate(
+            [
+                {"$match": {"author": {"$ne": "", "$ne": None}}},
+                {"$group": {"_id": "$author", "n": {"$sum": 1}}},
+                {"$sort": {"n": -1}},
+                {"$limit": limit},
+            ]
+        )
+        async for r in cursor:
+            author_rows.append(r)
+
+        genre_rows: list[dict[str, Any]] = []
+        cursor = self.db["files"].aggregate(
+            [
+                {"$match": {"tags": {"$ne": "", "$ne": None, "$ne": []}}},
+                {"$unwind": {"path": "$tags", "preserveNullAndEmptyArrays": False}},
+                {"$match": {"tags": {"$nin": KIND_LABEL_TAGS}}},
+                {"$group": {"_id": "$tags", "n": {"$sum": 1}}},
+                {"$sort": {"n": -1}},
+                {"$limit": limit},
+            ]
+        )
+        async for r in cursor:
+            genre_rows.append(r)
+
+        return {
+            "series": _rows(series_rows),
+            "authors": _rows(author_rows),
+            "genres": _rows(genre_rows),
         }
 
     # -- stream links (bot schema) ---------------------------------------- #
@@ -579,6 +637,53 @@ class SqliteStore:
             "downloads": downloads,
             "db_latency_ms": 0.0,
             "backend": self.backend,
+        }
+
+    async def shelves(self, limit: int) -> dict[str, Any]:
+        """Home-page feeds: top series ("shelves"), authors, and genres (tags)."""
+        cursor = await self._db.execute(
+            "SELECT series, COUNT(*) n, MAX(created_at) newest FROM files "
+            "WHERE COALESCE(series,'') != '' GROUP BY series "
+            "ORDER BY n DESC, newest DESC LIMIT ?",
+            (limit,),
+        )
+        series_rows = await cursor.fetchall()
+        await cursor.close()
+
+        cursor = await self._db.execute(
+            "SELECT author, COUNT(*) n FROM files "
+            "WHERE COALESCE(author,'') != '' GROUP BY author "
+            "ORDER BY n DESC LIMIT ?",
+            (limit,),
+        )
+        author_rows = await cursor.fetchall()
+        await cursor.close()
+
+        # tags arrive as a JSON array string; count them in Python
+        cursor = await self._db.execute(
+            "SELECT tags FROM files WHERE COALESCE(tags,'') != ''"
+        )
+        tag_rows = await cursor.fetchall()
+        await cursor.close()
+        genre_counts: dict[str, int] = {}
+        for (raw,) in tag_rows:
+            tags = clean_file({"tags": str(raw)}).get("tags") or []
+            for tag in tags:
+                name = str(tag).strip().lower()
+                if name and name not in KIND_LABEL_TAGS:
+                    genre_counts[name] = genre_counts.get(name, 0) + 1
+        genre_rows = sorted(
+            ({"name": k, "count": v} for k, v in genre_counts.items()),
+            key=lambda r: r["count"],
+            reverse=True,
+        )[:limit]
+
+        return {
+            "series": [
+                {"name": str(s), "count": int(n)} for s, n, _ in series_rows if s
+            ],
+            "authors": [{"name": str(a), "count": int(n)} for a, n in author_rows if a],
+            "genres": genre_rows,
         }
 
     # -- stream links (bot schema) ---------------------------------------- #

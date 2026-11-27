@@ -52,6 +52,14 @@ class DownloadManager(context: Context) {
 
     fun manifest(): List<DownloadRecord> = synchronized(records) { records.toList() }
 
+    /** The on-disk path of a finished download for [fid], if present. */
+    fun localPathFor(fid: String): String? {
+        val rec = synchronized(records) { records.firstOrNull { it.fileUniqueId == fid } } ?: return null
+        if (rec.status != DownloadRecord.STATUS_DONE) return null
+        val file = fileFor(rec)
+        return if (file.exists() && file.length() > 0) file.absolutePath else null
+    }
+
     private fun notifyListeners() {
         val snapshot = manifest()
         val copy = synchronized(listeners) { listeners.toList() }

@@ -286,6 +286,9 @@ class PlayerService : MediaSessionService() {
             instance?.autoSave()
         }
 
+        /** The file currently playing in this process, if any. */
+        fun currentFid(): String? = instance?.fid
+
         fun startPlayback(
             context: Context,
             streamUrl: String,

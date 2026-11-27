@@ -4,11 +4,9 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import android.view.View
 import android.widget.EditText
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
@@ -18,13 +16,16 @@ import dev.serena.vault.VaultApp
 import dev.serena.vault.databinding.ActivityMainBinding
 
 /**
- * The shell: toolbar, bottom navigation (Discover / Saved / Downloads) and
- * the server-connection onboarding dialog.
+ * The shell: toolbar, bottom navigation (Library / Saved / Downloads).
+ *
+ * There is NO onboarding wall: the server url is baked into the APK at
+ * build time, so first launch goes straight into the library.  The gear
+ * icon still offers the server override for self-hosters.
  */
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
-    private val discover by lazy { DiscoverFragment() }
+    private val home by lazy { HomeFragment() }
     private val saved by lazy { SavedFragment() }
     private val downloads by lazy { DownloadsFragment() }
     private var currentTab: Fragment? = null
@@ -36,13 +37,10 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        setupToolbar()
         setupBottomNav()
-        showTab(discover)
+        showTab(home)
         requestNotificationPermission()
-
-        if (!VaultApp.instance.prefs.serverConfigured) {
-            showServerDialog(isOnboarding = true)
-        }
     }
 
     override fun onResume() {
@@ -51,16 +49,26 @@ class MainActivity : AppCompatActivity() {
         (currentTab as? Refreshable)?.refresh()
     }
 
-    private fun setupBottomNav() {
+    private fun setupToolbar() {
         binding.toolbar.setOnMenuItemClickListener { item ->
-            if (item.itemId == R.id.action_settings) {
-                showServerDialog(isOnboarding = false)
-                true
-            } else false
+            when (item.itemId) {
+                R.id.action_search -> {
+                    (currentTab as? HomeFragment)?.enterSearch()
+                    true
+                }
+                R.id.action_settings -> {
+                    showServerDialog()
+                    true
+                }
+                else -> false
+            }
         }
+    }
+
+    private fun setupBottomNav() {
         binding.bottomNav.setOnItemSelectedListener { item ->
             when (item.itemId) {
-                R.id.tab_discover -> { showTab(discover); true }
+                R.id.tab_discover -> { showTab(home); true }
                 R.id.tab_saved -> { showTab(saved); true }
                 R.id.tab_downloads -> { showTab(downloads); true }
                 else -> false
@@ -77,6 +85,11 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Used by Home's "Continue Listening → see all". */
+    fun showSavedTab() {
+        binding.bottomNav.selectedItemId = R.id.tab_saved
+    }
+
     private fun requestNotificationPermission() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
@@ -87,29 +100,26 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    fun showServerDialog(isOnboarding: Boolean) {
+    /** Power-user server override (the default is baked in at build time). */
+    fun showServerDialog() {
         val view = layoutInflater.inflate(R.layout.dialog_server, null)
         val input = view.findViewById<EditText>(R.id.server_input)
         input.setText(VaultApp.instance.prefs.apiBase)
-        val dialog =
-            MaterialAlertDialogBuilder(this)
-                .setTitle(if (isOnboarding) R.string.server_required else R.string.server_title)
-                .setView(view)
-                .setPositiveButton(R.string.save) { _, _ ->
-                    val url = input.text.toString().trim()
-                    if (url.isNotBlank() && url.startsWith("http")) {
-                        VaultApp.instance.prefs.apiBase = url
-                        (currentTab as? Refreshable)?.refresh()
-                    } else {
-                        Toast.makeText(this, R.string.server_required, Toast.LENGTH_LONG).show()
-                    }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.server_title)
+            .setMessage(R.string.server_explain)
+            .setView(view)
+            .setPositiveButton(R.string.save) { _, _ ->
+                val url = input.text.toString().trim()
+                if (url.isNotBlank() && url.startsWith("http")) {
+                    VaultApp.instance.prefs.apiBase = url
+                    (currentTab as? Refreshable)?.refresh()
+                } else {
+                    Toast.makeText(this, R.string.server_required, Toast.LENGTH_LONG).show()
                 }
-                .setNegativeButton(R.string.cancel) { _, _ ->
-                    if (isOnboarding) finish()
-                }
-                .setCancelable(!isOnboarding)
-                .create()
-        dialog.show()
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
     }
 
     /** Lets the activity refresh the visible tab after a server change. */

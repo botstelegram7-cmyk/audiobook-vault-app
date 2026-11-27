@@ -11,13 +11,16 @@ android {
         applicationId = "dev.serena.vault"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
-        // Baked-in default API server (overridable at runtime in Settings).
+        versionCode = 2
+        versionName = "1.0.1"
+        // The single server url the app talks to - baked in at build time so
+        // nobody has to type anything. Override per build with
+        // -PapiBaseUrl=https://… (CI and local both honour it).
         buildConfigField(
             "String",
             "DEFAULT_API_BASE",
-            "\"${(project.findProperty("apiBaseUrl") as String?).orEmpty()}\""
+            "\"${(project.findProperty("apiBaseUrl") as String?
+                ?: "https://audiobookapp.onvoroa.com")}\""
         )
     }
 
