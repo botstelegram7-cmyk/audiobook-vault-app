@@ -17,7 +17,8 @@ Endpoints (prefix ``/api/v1``):
 * ``GET    /shelves``          home-page feeds: top series, authors, genres
 * ``GET    /stats``            catalog counters
 * ``GET    /stream?id=…``      audio bytes (Range-capable bot proxy)
-* ``GET    /healthz``          Render health check (root level)
+* ``GET    /healthz``          DB-aware health check
+* ``GET    /``                 banner (base url answers, instead of 404)
 """
 from __future__ import annotations
 
@@ -137,6 +138,23 @@ async def healthz() -> dict[str, Any]:
     except Exception as exc:  # the DB is down - say so, don't 500-loop
         return {"status": "degraded", "db": "down", "error": str(exc)[:200]}
     return {"status": "ok", "db": store.backend, **stats}
+
+
+@app.get("/", include_in_schema=False)
+async def root() -> dict[str, Any]:
+    """A friendly banner so the bare base url doesn't answer ``404``.
+
+    Render's default health check hits ``/`` too - it now gets a real
+    answer (the DB-independent check itself lives at ``/healthz``).
+    """
+    return {
+        "app": "Audiobook Vault API",
+        "status": "ok",
+        "docs": "/docs",
+        "health": "/healthz",
+        "catalog": "/api/v1/files",
+        "home_feeds": "/api/v1/shelves",
+    }
 
 
 @app.get("/api/v1/stats")
