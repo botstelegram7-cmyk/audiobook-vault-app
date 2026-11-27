@@ -197,13 +197,22 @@
                     android:text="@string/detail_related"
                     android:visibility="gone" />
 
-                <LinearLayout
-                    android:id="@+id/related_row"
+                <HorizontalScrollView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
-                    android:orientation="horizontal"
-                    android:visibility="gone" />
+                    android:clipToPadding="false"
+                    android:overScrollMode="never"
+                    android:paddingEnd="@dimen/screen_pad"
+                    android:scrollbars="none">
+
+                    <LinearLayout
+                        android:id="@+id/related_row"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:visibility="gone" />
+                </HorizontalScrollView>
             </LinearLayout>
         </androidx.core.widget.NestedScrollView>
     </LinearLayout>
