@@ -78,7 +78,7 @@ class VaultApp : Application() {
                             // logging must never mask the real handler
                         }
                     }
-                writer.daemon = true
+                writer.setDaemon(true)
                 writer.start()
                 writer.join(TimeUnit.SECONDS.toMillis(2))
             } catch (_: Exception) {
