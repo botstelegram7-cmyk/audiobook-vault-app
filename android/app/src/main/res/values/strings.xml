@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Audiobook Vault</string>
+    <string name="untitled">Untitled</string>
+
+    <!-- bottom nav -->
+    <string name="tab_discover">Discover</string>
+    <string name="tab_saved">Saved</string>
+    <string name="tab_downloads">Downloads</string>
+
+    <!-- discover -->
+    <string name="search_hint">Search the vault…</string>
+    <string name="search_clear">Clear</string>
+    <string name="empty_discover">Nothing here yet.\nYour bot is indexing books - check back soon.</string>
+    <string name="no_results">No matches for “%1$s”.</string>
+    <string name="kind_audio">Audiobook</string>
+    <string name="kind_ebook">Ebook</string>
+    <string name="kind_other">File</string>
+
+    <!-- saved -->
+    <string name="empty_saved">No saved positions yet.\nTap a book and it will appear here.</string>
+    <string name="bookmark_saved">Position saved</string>
+    <string name="bookmark_failed">Could not save position</string>
+    <string name="delete_bookmark">Remove from saved?</string>
+
+    <!-- downloads -->
+    <string name="empty_downloads">No downloads yet.\nTap the ⬇ on any book to keep it offline.</string>
+    <string name="download_started">Downloading…</string>
+    <string name="download_done">Download complete</string>
+    <string name="download_delete_confirm">Delete this download?</string>
+    <string name="offline">Offline</string>
+
+    <!-- player -->
+    <string name="player_error">Playback error: %1$s</string>
+    <string name="not_streamable">This file can’t be streamed - download it instead.</string>
+    <string name="sleep_done">Sleep timer ended - paused.</string>
+    <string name="sleep_off">Sleep timer off</string>
+    <string name="save_bookmark">Save position</string>
+    <string name="stop">Stop</string>
+    <string name="playback_channel">Playback</string>
+
+    <!-- settings / connection -->
+    <string name="settings">Settings</string>
+    <string name="server_title">Vault server</string>
+    <string name="server_hint">https://your-vault.example.com</string>
+    <string name="server_explain">The address of the Vault App API (the small backend that reads your bot’s database).</string>
+    <string name="save">Save</string>
+    <string name="cancel">Cancel</string>
+    <string name="delete">Delete</string>
+    <string name="device_id">Device id</string>
+    <string name="copy">Copy</string>
+    <string name="copied">Copied</string>
+    <string name="connection_failed">Can’t reach the server.\nCheck the address in Settings.</string>
+    <string name="network_error">Network error - check your connection and server address.</string>
+    <string name="server_required">Enter your Vault server address to start.</string>
+</resources>

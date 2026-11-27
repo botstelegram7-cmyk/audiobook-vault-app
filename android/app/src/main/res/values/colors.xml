@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="vault_bg">#141118</color>
+    <color name="vault_surface">#1E1926</color>
+    <color name="vault_surface_2">#282033</color>
+    <color name="vault_primary">#E2A8C8</color>
+    <color name="vault_primary_dark">#B9779E</color>
+    <color name="vault_accent">#8FD3C7</color>
+    <color name="vault_text">#F6F1F5</color>
+    <color name="vault_text_dim">#A79CAE</color>
+    <color name="vault_scrim">#99141118</color>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+</resources>

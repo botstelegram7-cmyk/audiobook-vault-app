@@ -1,0 +1,23 @@
+# Local development: run the API against a local copy of the vault database.
+#
+#   cp .env.example .env   # fill in your values
+#   docker compose up --build
+#
+# The API is a read-mostly companion: it never rewrites the bot's tables.
+
+services:
+  api:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-}
+      DATABASE_NAME: ${DATABASE_NAME:-audiobook_vault}
+      SQLITE_DB_PATH: ${SQLITE_DB_PATH:-/data/vault.sqlite3}
+      BOT_BASE_URL: ${BOT_BASE_URL:-https://your-bot.onrender.com}
+      BOT_TOKEN: ${BOT_TOKEN:-}
+    volumes:
+      - vault-data:/data
+
+volumes:
+  vault-data:

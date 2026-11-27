@@ -1,0 +1,668 @@
+"""The Vault App data layer.
+
+One async interface, two engines - mirroring the bot's own dual backend:
+
+* :class:`MongoStore`  - the production case. Reads the bot's ``files``
+  collection in the SAME MongoDB (``DATABASE_URL``) the bot uses, so the app
+  always sees exactly what the bot has indexed. Search uses the same
+  ranking the bot uses (title hit = 3, author = 2, anything else = 1).
+* :class:`SqliteStore` - the local case (the bot's ``.sqlite3`` file).
+
+App-owned data lives in its own collections/tables (``app_bookmarks``,
+``app_covers``) - never mixed into the bot's.  The single shared write is
+the 24h stream-link mint in the bot's ``stream_links`` collection, using
+the bot's exact schema (``_id = file_unique_id``, ``created_at`` ISO).
+"""
+from __future__ import annotations
+
+import json
+import re
+from datetime import UTC, datetime
+from typing import Any, Protocol
+
+STREAM_TTL_HOURS = 24  # must match the bot's streaming.py
+
+FILE_FIELDS = (
+    "file_unique_id",
+    "file_id",
+    "kind",
+    "title",
+    "author",
+    "narrator",
+    "series",
+    "series_index",
+    "file_name",
+    "mime_type",
+    "file_size",
+    "duration",
+    "language",
+    "year",
+    "tags",
+    "description",
+    "thumbnail_file_id",
+    "source_chat_id",
+    "source_chat_title",
+    "source_username",
+    "source_message_id",
+    "source_link",
+    "source_aliases",
+    "uploader_id",
+    "uploader_name",
+    "cache_chat_id",
+    "cache_message_id",
+    "downloads",
+    "search_blob",
+    "created_at",
+    "updated_at",
+)
+
+#: audio/video kinds the player can play (+ the bot's streamable rule)
+AUDIO_KINDS = {"audio", "video", "archive"}
+STREAMABLE_EXTENSIONS = (
+    ".mp3",
+    ".m4a",
+    ".m4b",
+    ".aac",
+    ".ogg",
+    ".opus",
+    ".flac",
+    ".wav",
+    ".wma",
+    ".mp4",
+    ".mkv",
+    ".avi",
+    ".mov",
+    ".webm",
+    ".m4v",
+    ".3gp",
+)
+
+
+def now_iso() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def is_streamable(record: dict[str, Any]) -> bool:
+    """Same rule as the bot: audio/video kinds, or a known audio extension."""
+    kind = str(record.get("kind") or "")
+    if kind in {"audio", "video"}:
+        return True
+    name = str(record.get("file_name") or "").lower()
+    return any(name.endswith(ext) for ext in STREAMABLE_EXTENSIONS)
+
+
+def clean_file(doc: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Normalize a raw document/row to the public field set.
+
+    ``_id`` is the file_unique_id in Mongo; tags come back as an array in
+    Mongo and as a JSON string in SQLite - both are normalised to a list."""
+    if doc is None:
+        return None
+    out: dict[str, Any] = {}
+    for key in FILE_FIELDS:
+        if key in doc and doc[key] is not None:
+            out[key] = doc[key]
+    if "file_unique_id" not in out:
+        out["file_unique_id"] = str(doc.get("_id") or "")
+    tags = out.get("tags")
+    if isinstance(tags, str):
+        try:
+            tags = json.loads(tags) if tags.strip() else []
+        except ValueError:
+            tags = [t for t in (s.strip() for s in tags.split(",")) if t]
+    out["tags"] = tags if isinstance(tags, list) else []
+    for numeric in ("file_size", "duration", "year", "downloads"):
+        if numeric in out:
+            try:
+                out[numeric] = int(out[numeric] or 0)
+            except (TypeError, ValueError):
+                out[numeric] = 0
+    return out
+
+
+def _terms(query: str) -> list[str]:
+    return [term for term in (query or "").lower().split() if term][:6]
+
+
+class Store(Protocol):
+    backend: str
+
+    async def connect(self) -> None: ...
+    async def close(self) -> None: ...
+    async def search_files(
+        self,
+        query: str,
+        *,
+        kind: str | None = None,
+        order: str = "recent",
+        limit: int = 30,
+        offset: int = 0,
+    ) -> list[dict[str, Any]]: ...
+    async def count_files(self, query: str, *, kind: str | None = None) -> int: ...
+    async def get_file(self, file_unique_id: str) -> dict[str, Any] | None: ...
+    async def stats(self) -> dict[str, Any]: ...
+
+    # stream links (shared with the bot - the bot's schema) -------------- #
+    async def ensure_stream_link(self, file_unique_id: str) -> str: ...
+
+    # app-owned: bookmarks ------------------------------------------------ #
+    async def list_bookmarks(self, device_id: str) -> list[dict[str, Any]]: ...
+    async def upsert_bookmark(
+        self, device_id: str, file_unique_id: str, position_ms: int, note: str = ""
+    ) -> dict[str, Any]: ...
+    async def delete_bookmark(self, device_id: str, file_unique_id: str) -> bool: ...
+
+    # app-owned: cover cache --------------------------------------------- #
+    async def get_cover_cache(self, key: str) -> str | None: ...
+    async def set_cover_cache(self, key: str, url: str) -> None: ...
+
+
+# --------------------------------------------------------------------------- #
+#  MongoDB
+# --------------------------------------------------------------------------- #
+SORT_SPECS: dict[str, list[tuple[str, int]]] = {
+    "recent": [("created_at", -1)],
+    "popular": [("downloads", -1), ("created_at", -1)],
+    "title": [("title", 1)],
+    "author": [("author", 1)],
+    "largest": [("file_size", -1)],
+    "smallest": [("file_size", 1)],
+}
+
+
+class MongoStore:
+    backend = "mongodb"
+
+    def __init__(self, uri: str, *, database: str = "audiobook_vault") -> None:
+        self.uri = uri
+        self.database_name = database
+        self._client: Any = None
+        self._db: Any = None
+        self.latency_ms = 0.0
+
+    @property
+    def db(self) -> Any:
+        if self._db is None:
+            raise RuntimeError("connect() must be awaited first")
+        return self._db
+
+    async def connect(self) -> None:
+        if self._db is not None:
+            return
+        from pymongo import AsyncMongoClient
+
+        import time
+
+        # small pool - this is a companion service, not the bot
+        self._client = AsyncMongoClient(
+            self.uri,
+            serverSelectionTimeoutMS=8000,
+            maxPoolSize=5,
+            minPoolSize=0,
+            heartbeatFrequencyMS=30000,
+        )
+        started = time.perf_counter()
+        await self._client.admin.command("ping")
+        self.latency_ms = (time.perf_counter() - started) * 1000
+        self._db = self._client[self.database_name]
+        await self._ensure_indexes()
+
+    async def _ensure_indexes(self) -> None:
+        files = self.db["files"]
+        await files.create_index([("created_at", -1)])
+        await files.create_index([("downloads", -1), ("created_at", -1)])
+        await files.create_index([("kind", 1)])
+        await self.db["app_bookmarks"].create_index([("device_id", 1), ("updated_at", -1)])
+        await self.db["stream_links"].create_index([("created_at", 1)])
+
+    async def close(self) -> None:
+        if self._client is not None:
+            self._client.close()
+            self._client = None
+            self._db = None
+
+    # -- files ------------------------------------------------------------ #
+    def _match_filter(self, kind: str | None) -> dict[str, Any]:
+        return {"kind": kind} if kind else {}
+
+    def _terms_match(self, terms: list[str]) -> dict[str, Any]:
+        return {
+            "$or": [
+                {
+                    "$regexMatch": {
+                        "input": {"$ifNull": ["$search_blob", ""]},
+                        "regex": re.escape(term),
+                        "options": "i",
+                    }
+                }
+                for term in terms
+            ]
+        }
+
+    def _score_terms(self, terms: list[str]) -> list[dict[str, Any]]:
+        parts: list[dict[str, Any]] = []
+        for term in terms:
+            pattern = re.escape(term)
+            parts.append(
+                {
+                    "$add": [
+                        {
+                            "$cond": [
+                                {
+                                    "$regexMatch": {
+                                        "input": {"$ifNull": ["$title", ""]},
+                                        "regex": pattern,
+                                        "options": "i",
+                                    }
+                                },
+                                3,
+                                0,
+                            ]
+                        },
+                        {
+                            "$cond": [
+                                {
+                                    "$regexMatch": {
+                                        "input": {"$ifNull": ["$author", ""]},
+                                        "regex": pattern,
+                                        "options": "i",
+                                    }
+                                },
+                                2,
+                                0,
+                            ]
+                        },
+                        {
+                            "$cond": [
+                                {
+                                    "$regexMatch": {
+                                        "input": {"$ifNull": ["$search_blob", ""]},
+                                        "regex": pattern,
+                                        "options": "i",
+                                    }
+                                },
+                                1,
+                                0,
+                            ]
+                        },
+                    ]
+                }
+            )
+        return parts
+
+    async def search_files(
+        self,
+        query: str,
+        *,
+        kind: str | None = None,
+        order: str = "recent",
+        limit: int = 30,
+        offset: int = 0,
+    ) -> list[dict[str, Any]]:
+        terms = _terms(query)
+        base = self._match_filter(kind)
+        if terms:
+            pipeline: list[dict[str, Any]] = [
+                {"$match": {**base, **self._terms_match(terms)}},
+                {"$addFields": {"_score": {"$sum": self._score_terms(terms)}}},
+                {"$sort": {"_score": -1, **dict(SORT_SPECS.get(order, SORT_SPECS["recent"]))}},
+                {"$skip": max(0, offset)},
+                {"$limit": max(1, limit)},
+                {"$project": {"_score": 0}},
+            ]
+        else:
+            pipeline = [
+                {"$match": base},
+                {"$sort": dict(SORT_SPECS.get(order, SORT_SPECS["recent"]))},
+                {"$skip": max(0, offset)},
+                {"$limit": max(1, limit)},
+            ]
+        cursor = await self.db["files"].aggregate(pipeline)
+        return [clean_file(doc) async for doc in cursor]
+
+    async def count_files(self, query: str, *, kind: str | None = None) -> int:
+        terms = _terms(query)
+        match = self._match_filter(kind)
+        if terms:
+            match = {**match, **self._terms_match(terms)}
+        return int(await self.db["files"].count_documents(match))
+
+    async def get_file(self, file_unique_id: str) -> dict[str, Any] | None:
+        key = str(file_unique_id or "")
+        doc = await self.db["files"].find_one({"_id": key})
+        if doc is None:
+            try:
+                from bson import ObjectId
+
+                if ObjectId.is_valid(key):
+                    doc = await self.db["files"].find_one({"_id": ObjectId(key)})
+            except ImportError:  # pragma: no cover
+                pass
+        return clean_file(doc)
+
+    async def stats(self) -> dict[str, Any]:
+        total = await self.db["files"].count_documents({})
+        kinds: dict[str, int] = {}
+        cursor = await self.db["files"].aggregate([{"$group": {"_id": "$kind", "n": {"$sum": 1}}}])
+        async for row in cursor:
+            kinds[str(row.get("_id") or "other")] = int(row.get("n") or 0)
+        downloads = await self.db["files"].aggregate(
+            [{"$group": {"_id": None, "n": {"$sum": "$downloads"}}}]
+        )
+        total_downloads = 0
+        async for row in downloads:
+            total_downloads = int(row.get("n") or 0)
+        return {
+            "files": int(total),
+            "kinds": kinds,
+            "downloads": total_downloads,
+            "db_latency_ms": round(self.latency_ms, 1),
+            "backend": self.backend,
+        }
+
+    # -- stream links (bot schema) ---------------------------------------- #
+    async def ensure_stream_link(self, file_unique_id: str) -> str:
+        stamp = now_iso()
+        await self.db["stream_links"].update_one(
+            {"_id": file_unique_id}, {"$set": {"created_at": stamp}}, upsert=True
+        )
+        return stamp
+
+    # -- bookmarks ---------------------------------------------------------- #
+    async def list_bookmarks(self, device_id: str) -> list[dict[str, Any]]:
+        cursor = (
+            self.db["app_bookmarks"]
+            .find({"device_id": device_id})
+            .sort("updated_at", -1)
+            .limit(500)
+        )
+        docs: list[dict[str, Any]] = []
+        async for doc in cursor:
+            doc.pop("_id", None)
+            docs.append(doc)
+        return docs
+
+    async def upsert_bookmark(
+        self, device_id: str, file_unique_id: str, position_ms: int, note: str = ""
+    ) -> dict[str, Any]:
+        stamp = now_iso()
+        key = f"{device_id}|{file_unique_id}"
+        await self.db["app_bookmarks"].update_one(
+            {"_id": key},
+            {
+                "$set": {
+                    "device_id": device_id,
+                    "file_unique_id": file_unique_id,
+                    "position_ms": int(position_ms),
+                    "note": str(note or ""),
+                    "updated_at": stamp,
+                },
+                "$setOnInsert": {"created_at": stamp},
+            },
+            upsert=True,
+        )
+        doc = await self.db["app_bookmarks"].find_one({"_id": key})
+        if doc is not None:
+            doc.pop("_id", None)
+        return doc or {}
+
+    async def delete_bookmark(self, device_id: str, file_unique_id: str) -> bool:
+        result = await self.db["app_bookmarks"].delete_one(
+            {"_id": f"{device_id}|{file_unique_id}"}
+        )
+        return int(getattr(result, "deleted_count", 0) or 0) > 0
+
+    # -- cover cache --------------------------------------------------------- #
+    async def get_cover_cache(self, key: str) -> str | None:
+        doc = await self.db["app_covers"].find_one({"_id": key})
+        if doc is None:
+            return None
+        try:
+            cached_at = datetime.fromisoformat(str(doc.get("cached_at")))
+            if cached_at.tzinfo is None:
+                cached_at = cached_at.replace(tzinfo=UTC)
+        except ValueError:
+            return None
+        if (datetime.now(UTC) - cached_at).days >= 30:
+            return None
+        url = str(doc.get("url") or "")
+        return url or None
+
+    async def set_cover_cache(self, key: str, url: str) -> None:
+        await self.db["app_covers"].update_one(
+            {"_id": key}, {"$set": {"url": url, "cached_at": now_iso()}}, upsert=True
+        )
+
+
+# --------------------------------------------------------------------------- #
+#  SQLite (the bot's local .sqlite3 file)
+# --------------------------------------------------------------------------- #
+SORT_SQL = {
+    "recent": "created_at DESC",
+    "popular": "downloads DESC, created_at DESC",
+    "title": "LOWER(COALESCE(title, '')) ASC",
+    "author": "LOWER(COALESCE(author, '')) ASC",
+    "largest": "file_size DESC",
+    "smallest": "file_size ASC",
+}
+
+BOOKMARKS_DDL = """
+CREATE TABLE IF NOT EXISTS app_bookmarks (
+    device_id      TEXT NOT NULL,
+    file_unique_id TEXT NOT NULL,
+    position_ms    INTEGER DEFAULT 0,
+    note           TEXT DEFAULT '',
+    created_at     TEXT,
+    updated_at     TEXT,
+    PRIMARY KEY (device_id, file_unique_id)
+);
+"""
+
+COVERS_DDL = """
+CREATE TABLE IF NOT EXISTS app_covers (
+    key        TEXT PRIMARY KEY,
+    url        TEXT NOT NULL,
+    cached_at  TEXT NOT NULL
+);
+"""
+
+
+class SqliteStore:
+    backend = "sqlite"
+
+    def __init__(self, path: str) -> None:
+        self.path = path
+        self._db: Any = None
+
+    async def connect(self) -> None:
+        if self._db is not None:
+            return
+        import aiosqlite
+
+        import os
+
+        if self.path != ":memory:":
+            os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)
+        self._db = await aiosqlite.connect(self.path)
+        self._db.row_factory = aiosqlite.Row
+        await self._db.execute("PRAGMA busy_timeout = 5000")
+        # additive tables only - the bot's schema is untouched
+        await self._db.execute(BOOKMARKS_DDL)
+        await self._db.execute(COVERS_DDL)
+        await self._db.commit()
+
+    async def close(self) -> None:
+        if self._db is not None:
+            await self._db.close()
+            self._db = None
+
+    async def _rows(self, sql: str, params: tuple = ()) -> list[dict[str, Any]]:
+        cursor = await self._db.execute(sql, params)
+        rows = await cursor.fetchall()
+        await cursor.close()
+        return [clean_file(dict(row)) for row in rows]
+
+    async def search_files(
+        self,
+        query: str,
+        *,
+        kind: str | None = None,
+        order: str = "recent",
+        limit: int = 30,
+        offset: int = 0,
+    ) -> list[dict[str, Any]]:
+        terms = _terms(query)
+        clauses: list[str] = []
+        params: list[Any] = []
+        if kind:
+            clauses.append("kind = ?")
+            params.append(kind)
+        if terms:
+            clauses.extend(["search_blob LIKE ?"] * len(terms))
+            params.extend([f"%{t}%" for t in terms])
+        sql = "SELECT * FROM files"
+        if clauses:
+            sql += " WHERE " + " AND ".join(clauses)
+        if terms:
+            # same ranking as the bot: title = 3, author = 2, blob = 1
+            score = " + ".join(
+                "(CASE WHEN LOWER(COALESCE(title,'')) LIKE ? THEN 3 ELSE 0 END"
+                " + CASE WHEN LOWER(COALESCE(author,'')) LIKE ? THEN 2 ELSE 0 END"
+                " + CASE WHEN search_blob LIKE ? THEN 1 ELSE 0 END)"
+                for _ in terms
+            )
+            sql += f" ORDER BY {score} DESC, {SORT_SQL.get(order, 'created_at DESC')}"
+            params.extend(p for t in terms for p in (f"%{t}%", f"%{t}%", f"%{t}%"))
+        else:
+            sql += f" ORDER BY {SORT_SQL.get(order, 'created_at DESC')}"
+        sql += " LIMIT ? OFFSET ?"
+        params.extend([limit, offset])
+        return await self._rows(sql, tuple(params))
+
+    async def count_files(self, query: str, *, kind: str | None = None) -> int:
+        terms = _terms(query)
+        clauses: list[str] = []
+        params: list[Any] = []
+        if kind:
+            clauses.append("kind = ?")
+            params.append(kind)
+        if terms:
+            clauses.extend(["search_blob LIKE ?"] * len(terms))
+            params.extend([f"%{t}%" for t in terms])
+        sql = "SELECT COUNT(*) FROM files"
+        if clauses:
+            sql += " WHERE " + " AND ".join(clauses)
+        cursor = await self._db.execute(sql, tuple(params))
+        row = await cursor.fetchone()
+        await cursor.close()
+        return int(row[0]) if row else 0
+
+    async def get_file(self, file_unique_id: str) -> dict[str, Any] | None:
+        cursor = await self._db.execute(
+            "SELECT * FROM files WHERE file_unique_id = ?", (str(file_unique_id),)
+        )
+        row = await cursor.fetchone()
+        await cursor.close()
+        return clean_file(dict(row)) if row is not None else None
+
+    async def stats(self) -> dict[str, Any]:
+        cursor = await self._db.execute("SELECT COUNT(*), COALESCE(SUM(downloads), 0) FROM files")
+        row = await cursor.fetchone()
+        await cursor.close()
+        total, downloads = int(row[0]), int(row[1])
+        cursor = await self._db.execute("SELECT kind, COUNT(*) FROM files GROUP BY kind")
+        kinds_rows = await cursor.fetchall()
+        await cursor.close()
+        return {
+            "files": total,
+            "kinds": {str(k) or "other": int(n) for k, n in kinds_rows},
+            "downloads": downloads,
+            "db_latency_ms": 0.0,
+            "backend": self.backend,
+        }
+
+    # -- stream links (bot schema) ---------------------------------------- #
+    async def ensure_stream_link(self, file_unique_id: str) -> str:
+        stamp = now_iso()
+        await self._db.execute(
+            """INSERT INTO stream_links (file_unique_id, created_at) VALUES (?, ?)
+               ON CONFLICT(file_unique_id) DO UPDATE SET created_at = excluded.created_at""",
+            (str(file_unique_id), stamp),
+        )
+        await self._db.commit()
+        return stamp
+
+    # -- bookmarks ---------------------------------------------------------- #
+    async def list_bookmarks(self, device_id: str) -> list[dict[str, Any]]:
+        cursor = await self._db.execute(
+            "SELECT * FROM app_bookmarks WHERE device_id = ? ORDER BY updated_at DESC LIMIT 500",
+            (device_id,),
+        )
+        rows = await cursor.fetchall()
+        await cursor.close()
+        return [dict(row) for row in rows]
+
+    async def upsert_bookmark(
+        self, device_id: str, file_unique_id: str, position_ms: int, note: str = ""
+    ) -> dict[str, Any]:
+        stamp = now_iso()
+        await self._db.execute(
+            """INSERT INTO app_bookmarks
+                 (device_id, file_unique_id, position_ms, note, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?)
+               ON CONFLICT(device_id, file_unique_id)
+               DO UPDATE SET position_ms = excluded.position_ms,
+                             note = excluded.note,
+                             updated_at = excluded.updated_at""",
+            (device_id, str(file_unique_id), int(position_ms), str(note or ""), stamp, stamp),
+        )
+        await self._db.commit()
+        cursor = await self._db.execute(
+            "SELECT * FROM app_bookmarks WHERE device_id = ? AND file_unique_id = ?",
+            (device_id, str(file_unique_id)),
+        )
+        row = await cursor.fetchone()
+        await cursor.close()
+        return dict(row) if row is not None else {}
+
+    async def delete_bookmark(self, device_id: str, file_unique_id: str) -> bool:
+        cursor = await self._db.execute(
+            "DELETE FROM app_bookmarks WHERE device_id = ? AND file_unique_id = ?",
+            (device_id, str(file_unique_id)),
+        )
+        await self._db.commit()
+        return int(cursor.rowcount or 0) > 0
+
+    # -- cover cache --------------------------------------------------------- #
+    async def get_cover_cache(self, key: str) -> str | None:
+        cursor = await self._db.execute(
+            "SELECT url, cached_at FROM app_covers WHERE key = ?", (key,)
+        )
+        row = await cursor.fetchone()
+        await cursor.close()
+        if row is None:
+            return None
+        try:
+            cached_at = datetime.fromisoformat(str(row["cached_at"]))
+            if cached_at.tzinfo is None:
+                cached_at = cached_at.replace(tzinfo=UTC)
+        except (ValueError, KeyError):
+            return None
+        if (datetime.now(UTC) - cached_at).days >= 30:
+            return None
+        return str(row["url"] or "") or None
+
+    async def set_cover_cache(self, key: str, url: str) -> None:
+        await self._db.execute(
+            """INSERT INTO app_covers (key, url, cached_at) VALUES (?, ?, ?)
+               ON CONFLICT(key) DO UPDATE SET url = excluded.url, cached_at = excluded.cached_at""",
+            (key, url, now_iso()),
+        )
+        await self._db.commit()
+
+
+def make_store(settings: Any) -> MongoStore | SqliteStore:
+    """The right engine for the configured DATABASE_URL (mirrors the bot)."""
+    if settings.backend == "mongodb":
+        return MongoStore(settings.database_url, database=settings.database_name)
+    return SqliteStore(settings.sqlite_db_path)
