@@ -15,6 +15,7 @@ the bot's exact schema (``_id = file_unique_id``, ``created_at`` ISO).
 """
 from __future__ import annotations
 
+import functools
 import json
 import re
 from datetime import UTC, datetime
@@ -221,7 +222,8 @@ class MongoStore:
 
     async def close(self) -> None:
         if self._client is not None:
-            self._client.close()
+            # async pymongo: close() is a coroutine
+            await self._client.close()
             self._client = None
             self._db = None
 
@@ -229,70 +231,35 @@ class MongoStore:
     def _match_filter(self, kind: str | None) -> dict[str, Any]:
         return {"kind": kind} if kind else {}
 
-    def _terms_match(self, terms: list[str]) -> dict[str, Any]:
+    def _terms_query(self, terms: list[str]) -> dict[str, Any]:
+        """Query-level filter for search terms.
+
+        Deliberately query operators (``$or``/``$regex``) - the
+        ``$regexMatch`` aggregation expression used before was removed in
+        MongoDB 8.0, which broke search on modern clusters.
+        """
         return {
             "$or": [
-                {
-                    "$regexMatch": {
-                        "input": {"$ifNull": ["$search_blob", ""]},
-                        "regex": re.escape(term),
-                        "options": "i",
-                    }
-                }
+                {"search_blob": {"$regex": re.escape(term), "$options": "i"}}
                 for term in terms
             ]
         }
 
-    def _score_terms(self, terms: list[str]) -> list[dict[str, Any]]:
-        parts: list[dict[str, Any]] = []
+    def _score_doc(self, doc: dict[str, Any], terms: list[str]) -> int:
+        """Relevance score: title hit > author hit > catalog hit, per term."""
+        title = str(doc.get("title") or "").lower()
+        author = str(doc.get("author") or "").lower()
+        blob = str(doc.get("search_blob") or "").lower()
+        score = 0
         for term in terms:
-            pattern = re.escape(term)
-            parts.append(
-                {
-                    "$add": [
-                        {
-                            "$cond": [
-                                {
-                                    "$regexMatch": {
-                                        "input": {"$ifNull": ["$title", ""]},
-                                        "regex": pattern,
-                                        "options": "i",
-                                    }
-                                },
-                                3,
-                                0,
-                            ]
-                        },
-                        {
-                            "$cond": [
-                                {
-                                    "$regexMatch": {
-                                        "input": {"$ifNull": ["$author", ""]},
-                                        "regex": pattern,
-                                        "options": "i",
-                                    }
-                                },
-                                2,
-                                0,
-                            ]
-                        },
-                        {
-                            "$cond": [
-                                {
-                                    "$regexMatch": {
-                                        "input": {"$ifNull": ["$search_blob", ""]},
-                                        "regex": pattern,
-                                        "options": "i",
-                                    }
-                                },
-                                1,
-                                0,
-                            ]
-                        },
-                    ]
-                }
-            )
-        return parts
+            pattern = re.escape(term.lower())
+            if re.search(pattern, title):
+                score += 3
+            if re.search(pattern, author):
+                score += 2
+            if re.search(pattern, blob):
+                score += 1
+        return score
 
     async def search_files(
         self,
@@ -306,14 +273,29 @@ class MongoStore:
         terms = _terms(query)
         base = self._match_filter(kind)
         if terms:
-            pipeline: list[dict[str, Any]] = [
-                {"$match": {**base, **self._terms_match(terms)}},
-                {"$addFields": {"_score": {"$sum": self._score_terms(terms)}}},
-                {"$sort": {"_score": -1, **dict(SORT_SPECS.get(order, SORT_SPECS["recent"]))}},
-                {"$skip": max(0, offset)},
-                {"$limit": max(1, limit)},
-                {"$project": {"_score": 0}},
-            ]
+            # Filter in the DB, rank in Python: the match is a plain query
+            # (every Mongo version), the score is the title/author/catalog
+            # weighting from _score_doc.  24k docs is small enough.
+            cursor = self.db["files"].find({**base, **self._terms_query(terms)})
+            matched: list[dict[str, Any]] = [doc async for doc in cursor]
+            sort_spec = SORT_SPECS.get(order, SORT_SPECS["recent"])
+
+            def _cmp(a: tuple[int, dict], b: tuple[int, dict]) -> int:
+                if a[0] != b[0]:
+                    return -1 if a[0] > b[0] else 1
+                for field_name, direction in sort_spec:
+                    va, vb = a[1].get(field_name), b[1].get(field_name)
+                    va = "" if va is None else va
+                    vb = "" if vb is None else vb
+                    if va == vb:
+                        continue
+                    result = -1 if va < vb else 1
+                    return result if direction == 1 else -result
+                return 0
+
+            scored = [((self._score_doc(doc, terms), doc)) for doc in matched]
+            scored.sort(key=functools.cmp_to_key(_cmp))
+            docs = [doc for _, doc in scored[max(0, offset) : max(0, offset) + max(1, limit)]]
         else:
             pipeline = [
                 {"$match": base},
@@ -321,14 +303,15 @@ class MongoStore:
                 {"$skip": max(0, offset)},
                 {"$limit": max(1, limit)},
             ]
-        cursor = await self.db["files"].aggregate(pipeline)
-        return [clean_file(doc) async for doc in cursor]
+            cursor = await self.db["files"].aggregate(pipeline)
+            docs = [doc async for doc in cursor]
+        return [clean_file(doc) for doc in docs]
 
     async def count_files(self, query: str, *, kind: str | None = None) -> int:
         terms = _terms(query)
         match = self._match_filter(kind)
         if terms:
-            match = {**match, **self._terms_match(terms)}
+            match = {**match, **self._terms_query(terms)}
         return int(await self.db["files"].count_documents(match))
 
     async def get_file(self, file_unique_id: str) -> dict[str, Any] | None:
@@ -374,8 +357,10 @@ class MongoStore:
                 if r.get("_id") not in (None, "")
             ]
 
+        # NOTE: async pymongo's aggregate() is a coroutine - it must be
+        # awaited before async-for (unlike find(), which returns the cursor).
         series_rows: list[dict[str, Any]] = []
-        cursor = self.db["files"].aggregate(
+        cursor = await self.db["files"].aggregate(
             [
                 {"$match": {"series": {"$nin": ["", None]}}},
                 {"$group": {"_id": "$series", "n": {"$sum": 1}, "newest": {"$max": "$created_at"}}},
@@ -387,7 +372,7 @@ class MongoStore:
             series_rows.append(r)
 
         author_rows: list[dict[str, Any]] = []
-        cursor = self.db["files"].aggregate(
+        cursor = await self.db["files"].aggregate(
             [
                 {"$match": {"author": {"$nin": ["", None]}}},
                 {"$group": {"_id": "$author", "n": {"$sum": 1}}},
