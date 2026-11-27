@@ -15,6 +15,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import dev.serena.vault.R
 import dev.serena.vault.VaultApp
 import dev.serena.vault.databinding.ActivityMainBinding
+import dev.serena.vault.util.CrashReport
 
 /**
  * The shell: toolbar, bottom navigation (Library / Saved / Downloads).
@@ -44,6 +45,32 @@ class MainActivity : AppCompatActivity() {
         binding.bottomNav.selectedItemId = R.id.tab_discover
         requestNotificationPermission()
         intent?.getStringExtra(EXTRA_OPEN_TAB)?.let { openTab(it) }
+        binding.root.post(::offerCrashReport)
+    }
+
+    /**
+     * If the app crashed on a previous start, show what happened - the log
+     * is also copyable, so a field crash can be reported back without
+     * adb/root.  Each log file is offered exactly once.
+     */
+    private fun offerCrashReport() {
+        val log = CrashReport.nextUnshown(this) ?: return
+        val text = CrashReport.readTrimmed(log)
+        CrashReport.markShown(this, log)
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.crash_dialog_title)
+            .setMessage(text)
+            .setCancelable(false)
+            .setPositiveButton(R.string.crash_dialog_ok, null)
+            .setNeutralButton(R.string.crash_dialog_copy) { _, _ ->
+                val clip =
+                    getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clip.setPrimaryClip(
+                    android.content.ClipData.newPlainText("vault crash log", text)
+                )
+                Toast.makeText(this, R.string.crash_dialog_copied, Toast.LENGTH_LONG).show()
+            }
+            .show()
     }
 
     override fun onNewIntent(intent: Intent) {

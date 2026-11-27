@@ -266,6 +266,20 @@ class HomeFragment : Fragment(), MainActivity.Refreshable {
     // ── rendering ─────────────────────────────────────────────────────── #
 
     private fun render() {
+        try {
+            renderRows()
+        } catch (t: Throwable) {
+            // A data anomaly must never take the app down with it: show the
+            // in-screen error (retry reloads) instead of an uncaught crash.
+            android.util.Log.e("HomeFragment", "render failed", t)
+            binding.homeList.isVisible = false
+            binding.homeErrorText.setText(R.string.render_failed)
+            binding.homeRetry.isVisible = true
+            binding.homeError.isVisible = true
+        }
+    }
+
+    private fun renderRows() {
         val rows = buildList {
             if (filter is Filter.None) {
                 add(HomeRow.Header)

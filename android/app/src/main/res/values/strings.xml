@@ -84,6 +84,7 @@
     <string name="copy">Copy</string>
     <string name="copied">Copied</string>
     <string name="connection_failed">Can’t reach the server.</string>
+    <string name="render_failed">Something went wrong while showing the library. Tap “Try again”.</string>
     <string name="try_again">Try again</string>
     <string name="network_error">Network error - check your connection and try again.</string>
     <string name="server_required">That address doesn’t look valid (must start with http).</string>
@@ -114,4 +115,10 @@
     <string name="settings_server">Server address</string>
     <string name="settings_server_sub">The Vault App API this build talks to</string>
     <string name="settings_default_server">Built-in default</string>
+
+    <!-- crash report -->
+    <string name="crash_dialog_title">The app crashed last time</string>
+    <string name="crash_dialog_ok">OK</string>
+    <string name="crash_dialog_copy">Copy report</string>
+    <string name="crash_dialog_copied">Report copied - paste it to the developer and the crash can be fixed.</string>
 </resources>
