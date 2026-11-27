@@ -4,6 +4,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageButton
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -190,7 +191,11 @@ class HomeAdapter(
     }
 
     inner class RowCardsVH(view: View) : RecyclerView.ViewHolder(view) {
-        private val slots: List<LinearLayout> =
+        // NOTE: the slots are FrameLayouts in item_home_row_cards.xml - a
+        // List<LinearLayout> here used to ClassCastException the moment a
+        // row card row was laid out (latent since the v1.0.1 redesign,
+        // masked while /files requests timed out).
+        private val slots: List<FrameLayout> =
             listOf(
                 view.findViewById(R.id.slot_0),
                 view.findViewById(R.id.slot_1),

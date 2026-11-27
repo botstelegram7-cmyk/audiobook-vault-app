@@ -60,6 +60,7 @@ class VaultApp : Application() {
                             sb.appendLine("app: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
                             sb.appendLine("api_base: ${prefs.apiBase}")
                             sb.appendLine("---")
+                            sb.appendLine("exception: $throwable")
                             throwable.stackTrace.forEach { element -> sb.appendLine("\tat $element") }
                             val cause = throwable.cause
                             if (cause != null) {
