@@ -82,12 +82,13 @@ class SettingsActivity : AppCompatActivity() {
         binding.settingsContainer.removeAllViews()
 
         val sections =
-            listOf(
-                sectionApp(),
-                sectionDownloads(),
-                sectionNotifications(),
-                sectionPrivacy(),
-            ) + if (developerVisible) sectionDeveloper() else emptyList()
+            buildList {
+                add(sectionApp())
+                add(sectionDownloads())
+                add(sectionNotifications())
+                add(sectionPrivacy())
+                if (developerVisible) add(sectionDeveloper())
+            }
 
         for (section in sections) {
             val header = inf.inflate(R.layout.item_setting_section, binding.settingsContainer, false) as TextView

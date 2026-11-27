@@ -7,6 +7,7 @@ gets the same queries translated by the bot itself in production.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 
 import aiosqlite

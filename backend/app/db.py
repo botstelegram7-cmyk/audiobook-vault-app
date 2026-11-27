@@ -193,9 +193,9 @@ class MongoStore:
     async def connect(self) -> None:
         if self._db is not None:
             return
-        from pymongo import AsyncMongoClient
-
         import time
+
+        from pymongo import AsyncMongoClient
 
         # small pool - this is a companion service, not the bot
         self._client = AsyncMongoClient(
@@ -377,7 +377,7 @@ class MongoStore:
         series_rows: list[dict[str, Any]] = []
         cursor = self.db["files"].aggregate(
             [
-                {"$match": {"series": {"$ne": "", "$ne": None}}},
+                {"$match": {"series": {"$nin": ["", None]}}},
                 {"$group": {"_id": "$series", "n": {"$sum": 1}, "newest": {"$max": "$created_at"}}},
                 {"$sort": {"n": -1, "newest": -1}},
                 {"$limit": limit},
@@ -389,7 +389,7 @@ class MongoStore:
         author_rows: list[dict[str, Any]] = []
         cursor = self.db["files"].aggregate(
             [
-                {"$match": {"author": {"$ne": "", "$ne": None}}},
+                {"$match": {"author": {"$nin": ["", None]}}},
                 {"$group": {"_id": "$author", "n": {"$sum": 1}}},
                 {"$sort": {"n": -1}},
                 {"$limit": limit},
@@ -403,7 +403,7 @@ class MongoStore:
         # path does.  Projecting 24k short strings is trivial.
         genre_counts: dict[str, int] = {}
         cursor = self.db["files"].find(
-            {"tags": {"$ne": "", "$ne": None}}, {"tags": 1}
+            {"tags": {"$nin": ["", None]}}, {"tags": 1}
         )
         async for doc in cursor:
             tags = clean_file({"tags": doc.get("tags")}).get("tags") or []
@@ -540,9 +540,9 @@ class SqliteStore:
     async def connect(self) -> None:
         if self._db is not None:
             return
-        import aiosqlite
-
         import os
+
+        import aiosqlite
 
         if self.path != ":memory:":
             os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)

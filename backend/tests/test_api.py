@@ -1,8 +1,6 @@
 """End-to-end API tests (SQLite engine, bot schema, offline covers)."""
 from __future__ import annotations
 
-import pytest
-
 DEVICE = "test-device-001"
 
 

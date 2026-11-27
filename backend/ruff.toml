@@ -1,0 +1,8 @@
+# Explicit lint rule selection - pinned so CI does not drift when ruff
+# ships new default rules.  (The project was written against the classic
+# E/F defaults; broad excepts in covers.py are deliberate degradation.)
+target-version = "py312"
+line-length = 100
+
+[lint]
+select = ["E4", "E7", "E9", "F", "I"]
