@@ -114,6 +114,10 @@ class HomeFragment : Fragment(), MainActivity.Refreshable {
                     val text = s?.toString().orEmpty()
                     val r =
                         Runnable {
+                            // The view may be gone by the time this runs (the user
+                            // opened a book / navigated away) - never touch a dead
+                            // binding (this was the HomeFragment NPE crash).
+                            if (_binding == null) return@Runnable
                             if (binding.searchBar.isVisible) applySearch(text)
                         }
                     searchRunnable = r
@@ -417,6 +421,9 @@ class HomeFragment : Fragment(), MainActivity.Refreshable {
         super.onDestroyView()
         scope?.cancel()
         scope = null
+        // Drop any pending debounced search so it can't fire on a dead view.
+        debouncer.removeCallbacksAndMessages(null)
+        searchRunnable = null
         _binding = null
     }
 }
