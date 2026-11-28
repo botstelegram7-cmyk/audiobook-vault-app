@@ -220,15 +220,18 @@ async def list_files(
     rows = await store.search_files(q, kind=kind, order=order, limit=limit, offset=offset)
     total = await store.count_files(q, kind=kind)
 
+    # One batched cover-cache read for the whole page (not one per row): this
+    # keeps the page in a single Mongo round-trip regardless of page size, so
+    # it returns fast even on a fully cold cache.  A miss is NOT warmed here -
+    # the app's image loader fetches each VISIBLE card on demand via
+    # /files/{id}/cover, which warms the cache lazily as cards appear.
+    cover_map = await store.get_cover_caches(
+        [str(r.get("file_unique_id") or "") for r in rows]
+    )
     files = []
     for row in rows:
         item = _file_public(row)
-        # Covers come from the persistent cache only: the page must return in
-        # ~100ms even for a fully cold cache.  A miss is NOT warmed here - a
-        # 30-way burst of external lookups per page would be wasteful.  The
-        # app's image loader fetches each VISIBLE card on demand via
-        # /files/{id}/cover, which warms the cache lazily as cards appear.
-        item["cover_url"] = await _cached_cover(store, row)
+        item["cover_url"] = cover_map.get(str(row.get("file_unique_id") or ""))
         item["stream_url"] = _stream_url(settings, request, row["file_unique_id"]) if (
             item["streamable"] and settings.bot_base_url
         ) else ""

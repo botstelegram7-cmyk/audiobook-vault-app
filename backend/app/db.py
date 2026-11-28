@@ -86,6 +86,21 @@ def now_iso() -> str:
     return datetime.now(UTC).isoformat()
 
 
+#: covers older than this stop being served from the persistent cache
+COVER_CACHE_TTL_DAYS = 30
+
+
+def _cover_fresh(cached_at_raw: Any) -> bool:
+    """True if a cached cover's timestamp is within the TTL."""
+    try:
+        cached_at = datetime.fromisoformat(str(cached_at_raw))
+        if cached_at.tzinfo is None:
+            cached_at = cached_at.replace(tzinfo=UTC)
+    except (ValueError, TypeError, KeyError):
+        return False
+    return (datetime.now(UTC) - cached_at).days < COVER_CACHE_TTL_DAYS
+
+
 def is_streamable(record: dict[str, Any]) -> bool:
     """Same rule as the bot: audio/video kinds, or a known audio extension."""
     kind = str(record.get("kind") or "")
@@ -174,6 +189,7 @@ class Store(Protocol):
 
     # app-owned: cover cache --------------------------------------------- #
     async def get_cover_cache(self, key: str) -> str | None: ...
+    async def get_cover_caches(self, keys: list[str]) -> dict[str, str]: ...
     async def set_cover_cache(self, key: str, url: str) -> None: ...
 
 
@@ -480,16 +496,25 @@ class MongoStore:
         doc = await self.db["app_covers"].find_one({"_id": key})
         if doc is None:
             return None
-        try:
-            cached_at = datetime.fromisoformat(str(doc.get("cached_at")))
-            if cached_at.tzinfo is None:
-                cached_at = cached_at.replace(tzinfo=UTC)
-        except ValueError:
-            return None
-        if (datetime.now(UTC) - cached_at).days >= 30:
+        if not _cover_fresh(doc.get("cached_at")):
             return None
         url = str(doc.get("url") or "")
         return url or None
+
+    async def get_cover_caches(self, keys: list[str]) -> dict[str, str]:
+        """Batch read - one query for a whole page (avoids N round-trips)."""
+        clean = [k for k in dict.fromkeys(keys) if k]
+        if not clean:
+            return {}
+        out: dict[str, str] = {}
+        cursor = self.db["app_covers"].find({"_id": {"$in": clean}})
+        async for doc in cursor:
+            if not _cover_fresh(doc.get("cached_at")):
+                continue
+            url = str(doc.get("url") or "")
+            if url:
+                out[str(doc.get("_id"))] = url
+        return out
 
     async def set_cover_cache(self, key: str, url: str) -> None:
         await self.db["app_covers"].update_one(
@@ -750,17 +775,29 @@ class SqliteStore:
         )
         row = await cursor.fetchone()
         await cursor.close()
-        if row is None:
-            return None
-        try:
-            cached_at = datetime.fromisoformat(str(row["cached_at"]))
-            if cached_at.tzinfo is None:
-                cached_at = cached_at.replace(tzinfo=UTC)
-        except (ValueError, KeyError):
-            return None
-        if (datetime.now(UTC) - cached_at).days >= 30:
+        if row is None or not _cover_fresh(row["cached_at"]):
             return None
         return str(row["url"] or "") or None
+
+    async def get_cover_caches(self, keys: list[str]) -> dict[str, str]:
+        """Batch read - one query for a whole page (avoids N round-trips)."""
+        clean = [k for k in dict.fromkeys(keys) if k]
+        if not clean:
+            return {}
+        ph = ",".join("?" for _ in clean)
+        cursor = await self._db.execute(
+            f"SELECT key, url, cached_at FROM app_covers WHERE key IN ({ph})", clean
+        )
+        rows = await cursor.fetchall()
+        await cursor.close()
+        out: dict[str, str] = {}
+        for row in rows:
+            if not _cover_fresh(row["cached_at"]):
+                continue
+            url = str(row["url"] or "")
+            if url:
+                out[str(row["key"])] = url
+        return out
 
     async def set_cover_cache(self, key: str, url: str) -> None:
         await self._db.execute(
