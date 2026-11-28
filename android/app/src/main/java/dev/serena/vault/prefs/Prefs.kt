@@ -45,13 +45,12 @@ class Prefs(context: Context) {
     }
 
     // -- "Continue Reading" index (fid + chapter, most-recent first) ------- #
-    private const val MAX_READ_ENTRIES = 6
 
     /** Books with a saved reading position, most-recently read first. */
-    fun readEntries(): List<Pair<String, Int>> =
+    suspend fun readEntries(): List<Pair<String, Int>> =
         withContext(Dispatchers.IO) { readEntriesSync() }
 
-    fun addReadEntry(fid: String, chapter: Int) {
+    suspend fun addReadEntry(fid: String, chapter: Int) {
         withContext(Dispatchers.IO) {
             val arr = JSONArray()
             for ((fid2, ch2) in readEntriesSync()) {
@@ -108,10 +107,9 @@ class Prefs(context: Context) {
         }
 
     // -- recent searches --------------------------------------------------- #
-    private const val MAX_RECENT_SEARCHES = 8
 
     /** Most-recent-first list of past search queries (capped, deduped). */
-    fun recentSearches(): List<String> =
+    suspend fun recentSearches(): List<String> =
         withContext(Dispatchers.IO) {
             val raw = sp.getString(KEY_RECENT_SEARCHES, "[]") ?: "[]"
             runCatching {
@@ -120,7 +118,7 @@ class Prefs(context: Context) {
             }.getOrDefault(emptyList())
         }
 
-    fun addRecentSearch(query: String) {
+    suspend fun addRecentSearch(query: String) {
         val q = query.trim()
         if (q.isBlank()) return
         withContext(Dispatchers.IO) {
@@ -208,5 +206,8 @@ class Prefs(context: Context) {
         private const val KEY_SKIP_SECONDS = "skip_seconds"
         private const val KEY_SLEEP_DEFAULT = "sleep_default"
         private const val KEY_READER_ZOOM = "reader_zoom"
+
+        private const val MAX_READ_ENTRIES = 6
+        private const val MAX_RECENT_SEARCHES = 8
     }
 }

@@ -14,6 +14,7 @@ import dev.serena.vault.R
 import dev.serena.vault.VaultApp
 import dev.serena.vault.databinding.FragmentHomeBinding
 import dev.serena.vault.net.Bookmark
+import dev.serena.vault.net.FileDetail
 import dev.serena.vault.net.FileItem
 import dev.serena.vault.net.PagedFiles
 import dev.serena.vault.net.Shelves
@@ -38,7 +39,7 @@ class HomeFragment : Fragment(), MainActivity.Refreshable {
         val files: PagedFiles?,
         val marks: List<Bookmark>?,
         val audio: PagedFiles?,
-        val reads: List<FileItem>?
+        val reads: List<FileDetail>?
     )
 
     private var _binding: FragmentHomeBinding? = null
@@ -51,7 +52,7 @@ class HomeFragment : Fragment(), MainActivity.Refreshable {
     /** The home "Audiobooks" feed: most-played audio, always visible. */
     private var featuredAudio: List<FileItem> = emptyList()
     /** Books with a saved reading position (the "Continue Reading" row). */
-    private var reading: List<FileItem> = emptyList()
+    private var reading: List<FileDetail> = emptyList()
     private var readingFids: Set<String> = emptySet()
     private var shelvesData = Shelves()
     private val browse = mutableListOf<FileItem>()
@@ -362,6 +363,16 @@ class HomeFragment : Fragment(), MainActivity.Refreshable {
     }
 
     private fun FileItem.toRowBook() =
+        RowBook(
+            fileUniqueId,
+            title,
+            author,
+            coverUrl,
+            duration,
+            kind = kind
+        )
+
+    private fun FileDetail.toRowBook() =
         RowBook(
             fileUniqueId,
             title,
