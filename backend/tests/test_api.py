@@ -308,7 +308,6 @@ async def test_read_proxies_bot_and_passes_status(client, monkeypatch) -> None:
     """The read endpoint proxies the bot's /read (EPUB html / pdf bytes),
     passing status + content-type through, and keeps the bot url hidden."""
     import app.main as main
-    from httpx import Response
 
     class _FakeUpstream:
         status_code = 200
