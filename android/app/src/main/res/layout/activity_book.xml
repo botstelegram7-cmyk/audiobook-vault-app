@@ -102,7 +102,6 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
-                    android:fontFamily="serif"
                     android:gravity="center"
                     android:textColor="?attr/colorOnSurfaceVariant"
                     android:textSize="15sp" />
@@ -176,8 +175,7 @@
                     style="@style/TextBody"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:fontFamily="serif" />
+                    android:layout_marginTop="10dp" />
 
                 <TextView
                     android:id="@+id/book_stats"
@@ -296,7 +294,6 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:fontFamily="serif"
             android:gravity="center"
             android:padding="32dp"
             android:text="@string/connection_failed"

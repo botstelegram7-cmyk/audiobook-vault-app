@@ -5,46 +5,6 @@
     android:layout_height="match_parent"
     android:background="?android:attr/colorBackground">
 
-    <!-- search bar: hidden until the search icon is tapped -->
-    <LinearLayout
-        android:id="@+id/search_bar"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="@dimen/screen_pad"
-        android:layout_marginEnd="@dimen/screen_pad"
-        android:layout_marginTop="6dp"
-        android:background="@drawable/bg_card_soft"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingStart="14dp"
-        android:paddingEnd="8dp"
-        android:visibility="gone">
-
-        <EditText
-            android:id="@+id/search_input"
-            android:layout_width="0dp"
-            android:layout_height="44dp"
-            android:layout_weight="1"
-            android:background="@null"
-            android:fontFamily="serif"
-            android:hint="@string/search_hint"
-            android:imeOptions="actionSearch"
-            android:inputType="text"
-            android:maxLines="1"
-            android:textColor="?attr/colorOnSurface"
-            android:textColorHint="?attr/colorOnSurfaceVariant"
-            android:textSize="16sp" />
-
-        <ImageButton
-            android:id="@+id/search_close"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/search_clear"
-            android:src="@drawable/ic_close"
-            app:tint="?attr/colorOnSurfaceVariant" />
-    </LinearLayout>
-
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/home_list"
         android:layout_width="match_parent"
@@ -186,7 +146,6 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="18dp"
-            android:fontFamily="serif"
             android:gravity="center"
             android:text="@string/connection_failed"
             android:textColor="?attr/colorOnSurface"

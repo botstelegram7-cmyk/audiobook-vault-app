@@ -14,14 +14,23 @@
     <string name="greeting_evening">Good evening</string>
     <string name="home_subtitle">Your shelf, always open</string>
     <string name="section_continue">Continue Listening</string>
+    <string name="section_continue_reading">Continue Reading</string>
     <string name="section_recent">Recently Added</string>
     <string name="section_audiobooks">Audiobooks</string>
     <string name="section_shelves">Your Shelves</string>
     <string name="section_authors">Authors</string>
     <string name="section_genres">Genres</string>
     <string name="section_all">Browse the Library</string>
-    <string name="search_hint">Search the library…</string>
+    <string name="search_hint">Search titles, authors, genres…</string>
     <string name="search_clear">Clear</string>
+    <string name="search_back">Back</string>
+    <string name="search_recent">Recent searches</string>
+    <string name="search_suggestions">Suggestions</string>
+    <string name="search_idle_hint">Try a title you remember, an author’s name, or a genre like “Mystery” or “Sci-Fi”.</string>
+    <string name="search_empty_hint">Check the spelling, or try a shorter or broader word.</string>
+    <string name="search_books">Books</string>
+    <string name="search_authors">Authors</string>
+    <string name="search_author_sub">Browse all books by %1$s</string>
     <string name="empty_home">Your library is empty.\nConnect to a Vault server to begin.</string>
     <string name="kind_audio">Audiobook</string>
     <string name="kind_ebook">Ebook</string>
@@ -56,6 +65,10 @@
     <string name="player_error_unsupported">This audio format can’t be played on this device. Try downloading it and playing a supported copy.</string>
     <string name="player_error_timeout">The stream took too long to start. Check your connection and try again.</string>
     <string name="player_error_generic">Something went wrong while playing. Try again, or check your connection.</string>
+    <string name="player_error_title_offline">You’re offline</string>
+    <string name="player_error_offline_msg">The server couldn’t be reached and there’s no local copy of this book. Check your connection and try again.</string>
+    <string name="player_error_unplayable_title">This file can’t be played</string>
+    <string name="player_error_unplayable_msg">This item has no audio stream. If it’s an ebook, use the “Read” option on its book page.</string>
     <string name="player_buffering">Loading audio…</string>
     <string name="not_streamable">This file can’t be streamed - download it instead.</string>
 
@@ -81,6 +94,8 @@
     <string name="sleep_15">15 minutes</string>
     <string name="sleep_30">30 minutes</string>
     <string name="sleep_60">60 minutes</string>
+    <string name="sleep_90">90 minutes</string>
+    <string name="ok">OK</string>
     <string name="speed_title">Speed</string>
     <string name="bookmark_saved">Position saved</string>
     <string name="bookmark_failed">Could not save position</string>
@@ -93,6 +108,11 @@
 
     <!-- downloads -->
     <string name="empty_downloads">No downloads yet.\nKeep books offline from any detail page.</string>
+    <string name="empty_downloads_title">No downloads yet</string>
+    <string name="empty_downloads_body">Keep books offline from any detail page and they’ll appear here.</string>
+    <string name="empty_browse_library">Browse Library</string>
+    <string name="empty_saved_title">Nothing saved yet</string>
+    <string name="empty_saved_body">Tap a book and use the bookmark to save your place. Your shelf will appear here.</string>
     <string name="download_started">Downloading…</string>
     <string name="download_done">Download complete</string>
     <string name="download_delete_confirm">Delete this download?</string>
@@ -141,6 +161,39 @@
     <string name="settings_server">Server address</string>
     <string name="settings_server_sub">The Vault App API this build talks to</string>
     <string name="settings_default_server">Built-in default</string>
+
+    <!-- downloads: clear all -->
+    <string name="settings_clear_all">Clear all downloads</string>
+    <string name="settings_clear_all_sub">Remove every downloaded book from this device</string>
+    <string name="settings_clear_all_none">Nothing to clear yet.</string>
+    <string name="settings_clear_all_confirm_title">Clear all downloads?</string>
+    <string name="settings_clear_all_confirm_msg">This removes %1$d books (%2$s) from this device. Your bookmarks and reading positions are kept.</string>
+
+    <!-- playback -->
+    <string name="settings_playback">Playback</string>
+    <string name="settings_speed">Default speed</string>
+    <string name="settings_speed_sub">The speed each book starts at</string>
+    <string name="settings_skip">Skip duration</string>
+    <string name="settings_skip_sub">How far the skip buttons jump</string>
+    <string name="settings_sleep_default">Sleep timer</string>
+    <string name="settings_sleep_default_sub">Armed automatically when playback starts</string>
+    <string name="settings_sleep_value">%1$d min</string>
+
+    <!-- reading -->
+    <string name="settings_reading">Reading</string>
+    <string name="settings_text_size">Text size</string>
+    <string name="settings_text_size_sub">Ebook text size while reading</string>
+    <string name="settings_auto_bookmark">Auto bookmark</string>
+    <string name="settings_auto_bookmark_sub">On — your chapter is saved as you read, and playing resumes where you left off.</string>
+
+    <!-- about -->
+    <string name="settings_about">About</string>
+    <string name="settings_about_app">About Audiobook Vault</string>
+    <string name="settings_about_app_sub">A quiet digital library — audiobooks and ebooks, streamed from your Vault. The cream-and-ink look is on purpose: this is a reading room, not a feed.</string>
+    <string name="settings_licenses">Open-source licenses</string>
+    <string name="settings_licenses_body">Audiobook Vault is built on open-source libraries, used under their respective licenses:\n\n• AndroidX (JetBrains Apache License 2.0) — app fundamentals, fragments, recycler, viewmodel.\n• Media3 ExoPlayer (Apache License 2.0) — audio playback and background control.\n• Coil (Apache License 2.0) — image loading and cover caching.\n• OkHttp + Okio (Apache License 2.0) — networking.\n• Gson (Apache License 2.0) — JSON parsing.\n• Material Components for Android (Apache License 2.0) — UI controls.\n\nFull license texts ship with each library and are available at their respective repositories.</string>
+    <string name="settings_contact">Contact</string>
+    <string name="settings_contact_sub">Report issues and ideas on GitHub</string>
 
     <!-- crash report -->
     <string name="crash_dialog_title">The app crashed last time</string>

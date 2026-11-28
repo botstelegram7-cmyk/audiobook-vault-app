@@ -68,6 +68,9 @@ class DownloadsFragment : Fragment(), MainActivity.Refreshable, DownloadManager.
             )
         binding.list.layoutManager = LinearLayoutManager(requireContext())
         binding.list.adapter = adapter
+        binding.emptyBrowse.setOnClickListener {
+            (activity as? MainActivity)?.openLibrary()
+        }
         render(app.downloads.manifest())
     }
 

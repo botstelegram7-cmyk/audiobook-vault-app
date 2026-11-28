@@ -71,10 +71,12 @@ class SavedFragment : Fragment(), MainActivity.Refreshable {
     private fun load() {
         val sc = scope ?: return
         binding.refresh.isRefreshing = true
+        binding.skeleton.isVisible = true
         sc.launch {
             val result = runCatching { VaultApp.instance.api.bookmarks() }
             binding.refresh.isRefreshing = false
             if (_binding == null) return@launch
+            binding.skeleton.isVisible = false
             if (result.isFailure) {
                 // say "couldn't reach the server" - not "nothing saved yet"
                 binding.refresh.isVisible = false

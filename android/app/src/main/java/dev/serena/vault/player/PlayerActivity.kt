@@ -77,10 +77,13 @@ class PlayerActivity : AppCompatActivity() {
         supportActionBar?.hide()
 
         binding.playerBack.setOnClickListener { finish() }
-        binding.btnBack15.setOnClickListener { PlayerService.skip(this, -15_000) }
-        binding.btnFwd15.setOnClickListener { PlayerService.skip(this, 15_000) }
-        binding.btnBack30.setOnClickListener { PlayerService.skip(this, -30_000) }
-        binding.btnFwd30.setOnClickListener { PlayerService.skip(this, 30_000) }
+        // skip distance honors the user's "Skip duration" setting
+        val skipMs = (VaultApp.instance.prefs.skipSeconds * 1000L).coerceIn(5_000, 120_000)
+        binding.btnBack15.setOnClickListener { PlayerService.skip(this, -skipMs) }
+        binding.btnFwd15.setOnClickListener { PlayerService.skip(this, skipMs) }
+        binding.btnBack30.setOnClickListener { PlayerService.skip(this, -2 * skipMs) }
+        binding.btnFwd30.setOnClickListener { PlayerService.skip(this, 2 * skipMs) }
+        binding.btnSpeed.text = speedLabel(VaultApp.instance.prefs.playbackSpeed)
         binding.btnSpeed.setOnClickListener { showSpeedMenu() }
         binding.btnSleep.setOnClickListener { showSleepMenu() }
         binding.btnBookmark.setOnClickListener { PlayerService.saveBookmark(this) }
@@ -89,7 +92,13 @@ class PlayerActivity : AppCompatActivity() {
         binding.playerRetry.setOnClickListener {
             binding.playerError.isVisible = false
             setBuffering(true)
-            PlayerService.retry()
+            val pending = pendingLoad
+            if (pending != null) {
+                pendingLoad = null
+                loadDetailAndPlay(pending.first, pending.second)
+            } else {
+                PlayerService.retry()
+            }
         }
 
         // custom seek bar (no PlayerView chrome - keep it book-quiet)
@@ -132,6 +141,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun loadDetailAndPlay(fid: String, localPath: String?) {
         val act = this
+        pendingLoad = fid to localPath
         binding.progressBar.isVisible = true
         uiScope.launch {
             val app = VaultApp.instance
@@ -143,8 +153,16 @@ class PlayerActivity : AppCompatActivity() {
                         act.startWithLocal(fid, local)
                         return@launch
                     }
-                    Toast.makeText(act, R.string.network_error, Toast.LENGTH_LONG).show()
-                    act.finish()
+                    // No local copy and no network: a designed error state
+                    // with a real retry - not a toast that leaves a dead screen.
+                    act.runOnUiThread {
+                        if (act.isFinishing) return@runOnUiThread
+                        binding.progressBar.isVisible = false
+                        binding.playerErrorTitle.setText(R.string.player_error_title_offline)
+                        binding.playerErrorMsg.setText(R.string.player_error_offline_msg)
+                        binding.playerRetry.isVisible = true
+                        binding.playerError.isVisible = true
+                    }
                     return@launch
                 }
             if (act.isFinishing) return@launch
@@ -175,15 +193,25 @@ class PlayerActivity : AppCompatActivity() {
                     d.coverUrl,
                     d.resumePositionMs
                 )
+                act.armDefaultSleepTimer()
             } else if (d.readable) {
                 // It's a book to read, not an audiobook - point to the reader.
                 act.finish()
                 ReadActivity.open(act, d.fileUniqueId, d.title.ifBlank { d.fileName }, d.isPdf)
             } else {
-                Toast.makeText(act, R.string.not_streamable, Toast.LENGTH_LONG).show()
+                // Honest, explained unavailable state instead of a toast.
+                act.runOnUiThread {
+                    binding.playerErrorTitle.setText(R.string.player_error_unplayable_title)
+                    binding.playerErrorMsg.setText(R.string.player_error_unplayable_msg)
+                    binding.playerRetry.isVisible = false
+                    binding.playerError.isVisible = true
+                }
             }
         }
     }
+
+    /** What the error screen's retry re-runs (null = plain playback retry). */
+    private var pendingLoad: Pair<String, String?>? = null
 
     private fun startWithLocal(fid: String, file: File) {
         // Local playback: a file:// uri ExoPlayer reads straight from disk.
@@ -196,6 +224,13 @@ class PlayerActivity : AppCompatActivity() {
             null,
             0L
         )
+        armDefaultSleepTimer()
+    }
+
+    /** Arms the user's default sleep timer the moment fresh playback starts. */
+    private fun armDefaultSleepTimer() {
+        val minutes = VaultApp.instance.prefs.sleepDefaultMinutes
+        if (minutes > 0) PlayerService.sleepTimer(this, minutes)
     }
 
     private fun onDownload() {
@@ -379,17 +414,22 @@ class PlayerActivity : AppCompatActivity() {
     // ── menus ─────────────────────────────────────────────────────────── #
 
     private fun showSpeedMenu() {
+        val prefs = VaultApp.instance.prefs
         val popup = PopupMenu(this, binding.btnSpeed)
         val speeds = floatArrayOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
-        speeds.forEachIndexed { i, s -> popup.menu.add(0, i, i, "%.2f×".format(s).trimEnd('0').trimEnd('.')) }
+        speeds.forEachIndexed { i, s -> popup.menu.add(0, i, i, speedLabel(s)) }
         popup.setOnMenuItemClickListener { item ->
             val speed = speeds[item.itemId]
             PlayerService.setSpeed(this, speed)
-            binding.btnSpeed.text = "%.1f×".format(speed)
+            prefs.playbackSpeed = speed // remember as the default for next time
+            binding.btnSpeed.text = speedLabel(speed)
             true
         }
         popup.show()
     }
+
+    private fun speedLabel(speed: Float): String =
+        String.format("%.2f×", speed).trimEnd('0').trimEnd('.')
 
     private fun showSleepMenu() {
         val popup = PopupMenu(this, binding.btnSleep)
@@ -398,7 +438,8 @@ class PlayerActivity : AppCompatActivity() {
                 getString(R.string.sleep_off) to 0,
                 getString(R.string.sleep_15) to 15,
                 getString(R.string.sleep_30) to 30,
-                getString(R.string.sleep_60) to 60
+                getString(R.string.sleep_60) to 60,
+                getString(R.string.sleep_90) to 90
             )
         options.forEachIndexed { i, (label, _) -> popup.menu.add(0, i, i, label) }
         popup.setOnMenuItemClickListener { item ->

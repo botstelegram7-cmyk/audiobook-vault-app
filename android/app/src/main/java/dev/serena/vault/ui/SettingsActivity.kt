@@ -19,10 +19,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import dev.serena.vault.BuildConfig
 import dev.serena.vault.R
 import dev.serena.vault.VaultApp
 import dev.serena.vault.databinding.ActivitySettingsBinding
+import dev.serena.vault.net.DownloadRecord
 import dev.serena.vault.util.Format
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,14 +35,18 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * Settings - deliberately small: every row that appears is a feature the
- * app actually has.  Sections are built from data, so a new capability
- * (appearance, reading, …) gets a section when it exists, not before.
+ * Settings - production layout, and every row that appears is a feature the
+ * app actually has (no dead switches):
+ *
+ *   App · Downloads & Storage · Playback · Reading ·
+ *   Notifications · Data & Privacy · About
+ *   (+ Developer, revealed by long-pressing the version row five times)
  */
 class SettingsActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivitySettingsBinding
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val prefs get() = VaultApp.instance.prefs
 
     /** A tappable (or informational) row. */
     private data class Row(
@@ -80,13 +86,18 @@ class SettingsActivity : AppCompatActivity() {
     private fun buildSettings() {
         val inf = LayoutInflater.from(this)
         binding.settingsContainer.removeAllViews()
+        rowsById.clear()
+        rowViews.clear()
 
         val sections =
             buildList {
                 add(sectionApp())
                 add(sectionDownloads())
+                add(sectionPlayback())
+                add(sectionReading())
                 add(sectionNotifications())
                 add(sectionPrivacy())
+                add(sectionAbout())
                 if (developerVisible) add(sectionDeveloper())
             }
 
@@ -168,6 +179,87 @@ class SettingsActivity : AppCompatActivity() {
                 Row("manage", getString(R.string.settings_manage_downloads),
                     subtitle = getString(R.string.settings_manage_sub),
                     onClick = { openDownloadsTab() }),
+                Row("clear_all", getString(R.string.settings_clear_all),
+                    subtitle = getString(R.string.settings_clear_all_sub),
+                    onClick = { confirmClearAll() }),
+            )
+        )
+
+    private fun sectionPlayback() =
+        Section(
+            getString(R.string.settings_playback),
+            listOf(
+                Row("speed", getString(R.string.settings_speed),
+                    subtitle = getString(R.string.settings_speed_sub),
+                    value = speedLabel(prefs.playbackSpeed),
+                    onClick = {
+                        singleChoice(
+                            "speed",
+                            listOf(
+                                "0.75×" to 0.75f,
+                                "1.0×" to 1.0f,
+                                "1.25×" to 1.25f,
+                                "1.5×" to 1.5f,
+                                "2.0×" to 2.0f
+                            ),
+                            prefs.playbackSpeed
+                        ) { prefs.playbackSpeed = it as Float; setRow("speed", value = speedLabel(prefs.playbackSpeed)) }
+                    }),
+                Row("skip", getString(R.string.settings_skip),
+                    subtitle = getString(R.string.settings_skip_sub),
+                    value = "${prefs.skipSeconds}s",
+                    onClick = {
+                        singleChoice(
+                            "skip",
+                            listOf(
+                                "15s" to 15,
+                                "30s" to 30,
+                                "45s" to 45,
+                                "60s" to 60
+                            ),
+                            prefs.skipSeconds
+                        ) { prefs.skipSeconds = it as Int; setRow("skip", value = "${prefs.skipSeconds}s") }
+                    }),
+                Row("sleep", getString(R.string.settings_sleep_default),
+                    subtitle = getString(R.string.settings_sleep_default_sub),
+                    value = sleepLabel(prefs.sleepDefaultMinutes),
+                    onClick = {
+                        singleChoice(
+                            "sleep",
+                            listOf(
+                                getString(R.string.sleep_off) to 0,
+                                getString(R.string.sleep_15) to 15,
+                                getString(R.string.sleep_30) to 30,
+                                getString(R.string.sleep_60) to 60,
+                                getString(R.string.sleep_90) to 90
+                            ),
+                            prefs.sleepDefaultMinutes
+                        ) { prefs.sleepDefaultMinutes = it as Int; setRow("sleep", value = sleepLabel(prefs.sleepDefaultMinutes)) }
+                    }),
+            )
+        )
+
+    private fun sectionReading() =
+        Section(
+            getString(R.string.settings_reading),
+            listOf(
+                Row("text_size", getString(R.string.settings_text_size),
+                    subtitle = getString(R.string.settings_text_size_sub),
+                    value = "${prefs.readerZoomPercent}%",
+                    onClick = {
+                        singleChoice(
+                            "text_size",
+                            listOf(
+                                "90%" to 90,
+                                "100%" to 100,
+                                "115%" to 115,
+                                "130%" to 130
+                            ),
+                            prefs.readerZoomPercent
+                        ) { prefs.readerZoomPercent = it as Int; setRow("text_size", value = "${prefs.readerZoomPercent}%") }
+                    }),
+                Row("auto_bookmark", getString(R.string.settings_auto_bookmark),
+                    subtitle = getString(R.string.settings_auto_bookmark_sub)),
             )
         )
 
@@ -199,6 +291,20 @@ class SettingsActivity : AppCompatActivity() {
             )
         )
 
+    private fun sectionAbout() =
+        Section(
+            getString(R.string.settings_about),
+            listOf(
+                Row("about", getString(R.string.settings_about_app),
+                    subtitle = getString(R.string.settings_about_app_sub)),
+                Row("licenses", getString(R.string.settings_licenses),
+                    onClick = { showLicenses() }),
+                Row("contact", getString(R.string.settings_contact),
+                    subtitle = getString(R.string.settings_contact_sub),
+                    onClick = { openUrl("https://github.com/botstelegram7-cmyk/audiobook-vault-app") }),
+            )
+        )
+
     private fun sectionDeveloper() =
         Section(
             getString(R.string.settings_developer),
@@ -211,6 +317,60 @@ class SettingsActivity : AppCompatActivity() {
                     value = BuildConfig.DEFAULT_API_BASE),
             )
         )
+
+    // ── dialogs ──────────────────────────────────────────────────────── #
+
+    private fun singleChoice(
+        key: String,
+        options: List<Pair<String, Any>>,
+        current: Any,
+        onPick: (Any) -> Unit
+    ) {
+        val title = rowsById[key]?.title ?: ""
+        val index = options.indexOfFirst { it.second == current }.coerceAtLeast(0)
+        MaterialAlertDialogBuilder(this)
+            .setTitle(title)
+            .setSingleChoiceItems(
+                options.map { it.first }.toTypedArray(),
+                index
+            ) { d, which ->
+                onPick(options[which].second)
+                d.dismiss()
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun confirmClearAll() {
+        val downloads = VaultApp.instance.downloads
+        val done = downloads.manifest().filter { it.status == DownloadRecord.STATUS_DONE }
+        if (done.isEmpty()) {
+            Toast.makeText(this, R.string.settings_clear_all_none, Toast.LENGTH_SHORT).show()
+            return
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.settings_clear_all_confirm_title)
+            .setMessage(
+                getString(R.string.settings_clear_all_confirm_msg, done.size, Format.size(totalSize(done)))
+            )
+            .setPositiveButton(R.string.settings_clear_all) { _, _ ->
+                done.forEach { downloads.delete(it.fileUniqueId) }
+                loadStorageUsage()
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun totalSize(records: List<DownloadRecord>): Long =
+        records.sumOf { File(it.localPath).takeIf { f -> f.exists() }?.length() ?: 0L }
+
+    private fun showLicenses() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.settings_licenses)
+            .setMessage(getString(R.string.settings_licenses_body))
+            .setPositiveButton(R.string.ok, null)
+            .show()
+    }
 
     // ── async enrichments ─────────────────────────────────────────────── #
 
@@ -238,7 +398,7 @@ class SettingsActivity : AppCompatActivity() {
                         val file = File(record.localPath)
                         val size = if (file.exists()) file.length() else record.progress
                         total += size.coerceAtLeast(0)
-                        if (record.status == dev.serena.vault.net.DownloadRecord.STATUS_DONE) n++
+                        if (record.status == DownloadRecord.STATUS_DONE) n++
                     }
                     total to n
                 }
@@ -250,7 +410,7 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    // ── notifications ─────────────────────────────────────────────────── #
+    // ── notifications ────────────────────────────────────────────────── #
 
     private fun renderNotifications() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
@@ -295,7 +455,7 @@ class SettingsActivity : AppCompatActivity() {
         runCatching { startActivity(intent) }
     }
 
-    // ── privacy ──────────────────────────────────────────────────────── #
+    // ── privacy ───────────────────────────────────────────────────────── #
 
     private fun deviceIdShort(): String {
         val id = VaultApp.instance.prefs.deviceId
@@ -311,6 +471,12 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     // ── navigation & labels ───────────────────────────────────────────── #
+
+    private fun speedLabel(speed: Float): String =
+        String.format("%.2f×", speed).trimEnd('0').trimEnd('.')
+
+    private fun sleepLabel(minutes: Int): String =
+        if (minutes == 0) getString(R.string.sleep_off) else getString(R.string.settings_sleep_value, minutes)
 
     private fun versionLabel(): String =
         "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
@@ -328,6 +494,14 @@ class SettingsActivity : AppCompatActivity() {
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         )
         finish()
+    }
+
+    private fun openUrl(url: String) {
+        runCatching {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        }.onFailure {
+            Toast.makeText(this, url, Toast.LENGTH_LONG).show()
+        }
     }
 
     /** Long-press the version row 5 times → reveal Developer. */

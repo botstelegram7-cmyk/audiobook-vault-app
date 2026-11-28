@@ -87,6 +87,11 @@ class MainActivity : AppCompatActivity() {
             }
     }
 
+    /** Public navigation hook for in-app actions (e.g. empty-state buttons). */
+    fun openLibrary() {
+        binding.bottomNav.selectedItemId = R.id.tab_discover
+    }
+
     override fun onResume() {
         super.onResume()
         // a server change while away should refresh whatever tab is visible
@@ -97,7 +102,7 @@ class MainActivity : AppCompatActivity() {
         binding.toolbar.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 R.id.action_search -> {
-                    (currentTab as? HomeFragment)?.enterSearch()
+                    startActivity(Intent(this, SearchActivity::class.java))
                     true
                 }
                 R.id.action_settings -> {

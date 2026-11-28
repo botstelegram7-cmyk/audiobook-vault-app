@@ -46,6 +46,12 @@
             android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|keyboardHidden" />
 
+        <activity
+            android:name=".ui.SearchActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.MainActivity"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- Shares a cached PDF with the system PDF reader. -->
         <provider
             android:name="androidx.core.content.FileProvider"

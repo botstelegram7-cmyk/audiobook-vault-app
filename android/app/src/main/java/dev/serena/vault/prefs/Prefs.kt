@@ -44,6 +44,109 @@ class Prefs(context: Context) {
         sp.edit().putInt(KEY_READ_PREFIX + fid, chapter).apply()
     }
 
+    // -- "Continue Reading" index (fid + chapter, most-recent first) ------- #
+    private const val MAX_READ_ENTRIES = 6
+
+    /** Books with a saved reading position, most-recently read first. */
+    fun readEntries(): List<Pair<String, Int>> =
+        withContext(Dispatchers.IO) { readEntriesSync() }
+
+    fun addReadEntry(fid: String, chapter: Int) {
+        withContext(Dispatchers.IO) {
+            val arr = JSONArray()
+            for ((fid2, ch2) in readEntriesSync()) {
+                if (fid2 == fid) continue
+                if (arr.length() < MAX_READ_ENTRIES) arr.put(entryToJson(fid2, ch2))
+            }
+            arr.put(0, entryToJson(fid, chapter))
+            while (arr.length() > MAX_READ_ENTRIES) arr.remove(arr.length() - 1)
+            sp.edit().putString(KEY_READ_ENTRIES, arr.toString()).apply()
+        }
+    }
+
+    private fun readEntriesSync(): List<Pair<String, Int>> {
+        val raw = sp.getString(KEY_READ_ENTRIES, "[]") ?: "[]"
+        return runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.getJSONObject(i)
+                o.getString("fid") to o.optInt("ch", 0)
+            }.filter { it.first.isNotBlank() }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun entryToJson(fid: String, chapter: Int) =
+        JSONObject().put("fid", fid).put("ch", chapter)
+
+    // -- playback & reading preferences ------------------------------------ #
+    /** Default playback speed applied when a book starts. */
+    var playbackSpeed: Float
+        get() = sp.getFloat(KEY_PLAYBACK_SPEED, 1.0f)
+        set(value) {
+            sp.edit().putFloat(KEY_PLAYBACK_SPEED, value).apply()
+        }
+
+    /** Skip duration for the player's skip buttons (seconds). */
+    var skipSeconds: Int
+        get() = sp.getInt(KEY_SKIP_SECONDS, 15)
+        set(value) {
+            sp.edit().putInt(KEY_SKIP_SECONDS, value).apply()
+        }
+
+    /** Default sleep timer in minutes (0 = off). */
+    var sleepDefaultMinutes: Int
+        get() = sp.getInt(KEY_SLEEP_DEFAULT, 0)
+        set(value) {
+            sp.edit().putInt(KEY_SLEEP_DEFAULT, value).apply()
+        }
+
+    /** Reader text zoom in percent (100 = original). */
+    var readerZoomPercent: Int
+        get() = sp.getInt(KEY_READER_ZOOM, 100)
+        set(value) {
+            sp.edit().putInt(KEY_READER_ZOOM, value).apply()
+        }
+
+    // -- recent searches --------------------------------------------------- #
+    private const val MAX_RECENT_SEARCHES = 8
+
+    /** Most-recent-first list of past search queries (capped, deduped). */
+    fun recentSearches(): List<String> =
+        withContext(Dispatchers.IO) {
+            val raw = sp.getString(KEY_RECENT_SEARCHES, "[]") ?: "[]"
+            runCatching {
+                val arr = JSONArray(raw)
+                (0 until arr.length()).map { i -> arr.getString(i) }.filter { it.isNotBlank() }
+            }.getOrDefault(emptyList())
+        }
+
+    fun addRecentSearch(query: String) {
+        val q = query.trim()
+        if (q.isBlank()) return
+        withContext(Dispatchers.IO) {
+            val arr = JSONArray()
+            var inserted = false
+            for (q2 in recentSearchesSync()) {
+                if (q2.equals(q, ignoreCase = true)) continue
+                if (!inserted) {
+                    arr.put(q)
+                    inserted = true
+                }
+                if (arr.length() < MAX_RECENT_SEARCHES) arr.put(q2)
+            }
+            if (!inserted && arr.length() < MAX_RECENT_SEARCHES) arr.put(q)
+            sp.edit().putString(KEY_RECENT_SEARCHES, arr.toString()).apply()
+        }
+    }
+
+    private fun recentSearchesSync(): List<String> {
+        val raw = sp.getString(KEY_RECENT_SEARCHES, "[]") ?: "[]"
+        return runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { i -> arr.getString(i) }.filter { it.isNotBlank() }
+        }.getOrDefault(emptyList())
+    }
+
     // -- downloads manifest ------------------------------------------------ #
     suspend fun readDownloads(): MutableList<DownloadRecord> = withContext(Dispatchers.IO) {
         val raw = sp.getString(KEY_DOWNLOADS, "[]") ?: "[]"
@@ -99,5 +202,11 @@ class Prefs(context: Context) {
         private const val KEY_API_BASE = "api_base"
         private const val KEY_DOWNLOADS = "downloads"
         private const val KEY_READ_PREFIX = "read_ch_"
+        private const val KEY_READ_ENTRIES = "read_entries"
+        private const val KEY_RECENT_SEARCHES = "recent_searches"
+        private const val KEY_PLAYBACK_SPEED = "playback_speed"
+        private const val KEY_SKIP_SECONDS = "skip_seconds"
+        private const val KEY_SLEEP_DEFAULT = "sleep_default"
+        private const val KEY_READER_ZOOM = "reader_zoom"
     }
 }

@@ -85,6 +85,8 @@ class ReadActivity : AppCompatActivity() {
             loadWithOverviewMode = true
             builtInZoomControls = false
             javaScriptEnabled = false // chapters are static, script-free HTML
+            // the user's "Text size" setting (Reading → Text size)
+            textZoom = prefs.readerZoomPercent.coerceIn(60, 200)
         }
     }
 
@@ -110,6 +112,8 @@ class ReadActivity : AppCompatActivity() {
                 isLast = false
                 binding.readWeb.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
                 prefs.setReadChapter(fid, target)
+                // keep the home "Continue Reading" shelf honest
+                prefs.addReadEntry(fid, target)
                 updateLabel()
                 updateNav()
             } catch (e: Api.ReadError) {

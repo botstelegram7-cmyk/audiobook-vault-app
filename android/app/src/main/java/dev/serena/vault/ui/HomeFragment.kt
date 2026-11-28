@@ -1,8 +1,6 @@
 package dev.serena.vault.ui
 
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -34,12 +32,13 @@ import kotlinx.coroutines.launch
  */
 class HomeFragment : Fragment(), MainActivity.Refreshable {
 
-    /** The home screen's four first-load fetches (null = that one failed). */
+    /** The home screen's first-load fetches (null = that one failed). */
     private data class HomeLoad(
         val shelves: Shelves?,
         val files: PagedFiles?,
         val marks: List<Bookmark>?,
-        val audio: PagedFiles?
+        val audio: PagedFiles?,
+        val reads: List<FileItem>?
     )
 
     private var _binding: FragmentHomeBinding? = null
@@ -51,6 +50,9 @@ class HomeFragment : Fragment(), MainActivity.Refreshable {
     private var recent: List<FileItem> = emptyList()
     /** The home "Audiobooks" feed: most-played audio, always visible. */
     private var featuredAudio: List<FileItem> = emptyList()
+    /** Books with a saved reading position (the "Continue Reading" row). */
+    private var reading: List<FileItem> = emptyList()
+    private var readingFids: Set<String> = emptySet()
     private var shelvesData = Shelves()
     private val browse = mutableListOf<FileItem>()
     private var browseTotal = 0
@@ -58,9 +60,6 @@ class HomeFragment : Fragment(), MainActivity.Refreshable {
     private var browsing = false
     private var filter: Filter = Filter.None
     private var firstLoadDone = false
-
-    private val debouncer = Handler(Looper.getMainLooper())
-    private var searchRunnable: Runnable? = null
 
     override fun onCreateView(
         inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?
@@ -100,33 +99,6 @@ class HomeFragment : Fragment(), MainActivity.Refreshable {
             }
         )
 
-        // search bar
-        binding.searchInput.setOnEditorActionListener { _, _, _ ->
-            applySearch(binding.searchInput.text.toString())
-            true
-        }
-        binding.searchInput.addTextChangedListener(
-            object : android.text.TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
-                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
-                override fun afterTextChanged(s: android.text.Editable?) {
-                    searchRunnable?.let { debouncer.removeCallbacks(it) }
-                    val text = s?.toString().orEmpty()
-                    val r =
-                        Runnable {
-                            // The view may be gone by the time this runs (the user
-                            // opened a book / navigated away) - never touch a dead
-                            // binding (this was the HomeFragment NPE crash).
-                            if (_binding == null) return@Runnable
-                            if (binding.searchBar.isVisible) applySearch(text)
-                        }
-                    searchRunnable = r
-                    debouncer.postDelayed(r, 450)
-                }
-            }
-        )
-        binding.searchClose.setOnClickListener { clearSearch() }
-
         binding.homeRetry.setOnClickListener {
             firstLoadDone = false
             loadAll()
@@ -144,60 +116,6 @@ class HomeFragment : Fragment(), MainActivity.Refreshable {
         loadAll()
     }
 
-    /** Asked by the toolbar search icon. */
-    fun enterSearch() {
-        binding.searchBar.isVisible = true
-        syncSearchPadding()
-        binding.searchInput.requestFocus()
-        val imm =
-            requireContext()
-                .getSystemService(android.content.Context.INPUT_METHOD_SERVICE)
-                as android.view.inputmethod.InputMethodManager
-        imm.showSoftInput(
-            binding.searchInput,
-            android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT
-        )
-    }
-
-    /**
-     * Search is a *state*, not an overlay: while the bar is visible the list
-     * content is pushed below it (top padding = bar height + its margin) so
-     * results and the keyboard never overlap the home UI.  Restored when the
-     * bar hides.
-     */
-    private fun syncSearchPadding() {
-        val bar = binding.searchBar
-        val list = binding.homeList
-        val density = resources.displayMetrics.density
-        if (bar.isVisible) {
-            bar.post {
-                val topMargin =
-                    (bar.layoutParams as? android.view.ViewGroup.MarginLayoutParams)
-                        ?.topMargin ?: 0
-                list.setPadding(
-                    list.paddingLeft,
-                    bar.height + topMargin + (4 * density).toInt(),
-                    list.paddingRight,
-                    list.paddingBottom
-                )
-            }
-        } else {
-            list.setPadding(list.paddingLeft, (14 * density).toInt(), list.paddingRight, list.paddingBottom)
-        }
-    }
-
-    private fun applySearch(q: String) {
-        applyFilter(if (q.isBlank()) Filter.None else Filter.Search(q))
-    }
-
-    private fun clearSearch() {
-        debouncer.removeCallbacksAndMessages(null)
-        binding.searchInput.setText("")
-        binding.searchBar.isVisible = false
-        syncSearchPadding()
-        applyFilter(Filter.None)
-    }
-
     private fun applyFilter(f: Filter) {
         if (filter == f) return
         filter = f
@@ -211,7 +129,8 @@ class HomeFragment : Fragment(), MainActivity.Refreshable {
         if (!firstLoadDone) binding.homeSkeleton.isVisible = true
         sc.launch {
             val api = VaultApp.instance.api
-            val (shelvesRes, filesRes, marksRes, audioRes) =
+            val prefs = VaultApp.instance.prefs
+            val (shelvesRes, filesRes, marksRes, audioRes, readsRes) =
                 kotlinx.coroutines.coroutineScope {
                     val shelvesP = async { runCatching { api.shelves() }.getOrNull() }
                     val filesP =
@@ -222,8 +141,18 @@ class HomeFragment : Fragment(), MainActivity.Refreshable {
                     // newest uploads happen to be ebooks.
                     val audioP =
                         async { runCatching { api.files("", "audio", "popular", 6, 0) }.getOrNull() }
+                    // "Continue Reading": resolve the saved reading positions
+                    // (local index → fresh detail for each, capped at 6).
+                    val readsP =
+                        async {
+                            runCatching {
+                                prefs.readEntries().take(6).mapNotNull { (fid, _) ->
+                                    runCatching { api.detail(fid) }.getOrNull()
+                                }.filter { it.readable }
+                            }.getOrNull()
+                        }
                     HomeLoad(
-                        shelvesP.await(), filesP.await(), marksP.await(), audioP.await()
+                        shelvesP.await(), filesP.await(), marksP.await(), audioP.await(), readsP.await()
                     )
                 }
 
@@ -240,6 +169,10 @@ class HomeFragment : Fragment(), MainActivity.Refreshable {
                 }
             }
             audioRes?.let { featuredAudio = it.files.take(6) }
+            readsRes?.let {
+                reading = it
+                readingFids = it.mapTo(HashSet()) { it.fileUniqueId }
+            }
 
             firstLoadDone = true
             binding.homeSkeleton.isVisible = false
@@ -335,6 +268,15 @@ class HomeFragment : Fragment(), MainActivity.Refreshable {
                         )
                     )
                 }
+                if (reading.isNotEmpty()) {
+                    add(HomeRow.Section(getString(R.string.section_continue_reading)))
+                    add(
+                        HomeRow.RowCards(
+                            reading.take(3).map { it.toRowBook() },
+                            showMore = false
+                        )
+                    )
+                }
                 if (recent.isNotEmpty()) {
                     add(HomeRow.Section(getString(R.string.section_recent)))
                     add(
@@ -400,6 +342,18 @@ class HomeFragment : Fragment(), MainActivity.Refreshable {
     }
 
     private fun openBookByRow(row: RowBook) {
+        // A "Continue Reading" card goes straight back into the reader (which
+        // resumes the saved chapter); anything else opens the book page.
+        if (row.fid in readingFids) {
+            val item = reading.firstOrNull { it.fileUniqueId == row.fid }
+            ReadActivity.open(
+                requireContext(),
+                row.fid,
+                row.title.ifBlank { item?.fileName ?: row.title },
+                item?.isPdf ?: false
+            )
+            return
+        }
         BookActivity.openByFid(requireContext(), row.fid)
     }
 
@@ -421,9 +375,6 @@ class HomeFragment : Fragment(), MainActivity.Refreshable {
         super.onDestroyView()
         scope?.cancel()
         scope = null
-        // Drop any pending debounced search so it can't fire on a dead view.
-        debouncer.removeCallbacksAndMessages(null)
-        searchRunnable = null
         _binding = null
     }
 }

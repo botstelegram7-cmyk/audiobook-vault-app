@@ -7,6 +7,8 @@
     <dimen name="card_gap">12dp</dimen>
     <dimen name="cover_w_row">112dp</dimen>
     <dimen name="cover_h_row">168dp</dimen>
+    <dimen name="cover_w_small">56dp</dimen>
+    <dimen name="cover_h_small">72dp</dimen>
     <dimen name="cover_w_grid">0dp</dimen>
     <dimen name="chip_h">34dp</dimen>
 </resources>

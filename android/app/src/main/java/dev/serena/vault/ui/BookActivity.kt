@@ -135,8 +135,8 @@ class BookActivity : AppCompatActivity() {
             }.joinToString("  ·  ")
 
         // Read is real only for books that carry text (EPUB/PDF). Otherwise it
-        // is shown honestly dimmed - never a fake page.
-        binding.bookRead.isEnabled = d.readable
+        // stays dimmed but tappable: the tap explains the unavailable state
+        // instead of faking a page (a disabled button can't tell you why).
         binding.bookRead.alpha = if (d.readable) 1f else 0.45f
     }
 
