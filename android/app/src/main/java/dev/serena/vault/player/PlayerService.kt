@@ -46,6 +46,14 @@ class PlayerService : MediaSessionService() {
     private var title = ""
     private var author = ""
     private var coverUrl: String? = null
+    /** The item currently loaded (kept so a retry can re-open the same stream). */
+    private var mediaItem: MediaItem? = null
+    /** Position to resume from after a failed attempt. */
+    @Volatile
+    private var retryPositionMs = 0L
+    /** Raw Media3 error code name of the last failure (for diagnostics). */
+    @Volatile
+    var lastErrorName: String? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     override fun onCreate() {
@@ -71,11 +79,10 @@ class PlayerService : MediaSessionService() {
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
-                    Toast.makeText(
-                        this@PlayerService,
-                        getString(R.string.player_error, error.errorCodeName),
-                        Toast.LENGTH_LONG
-                    ).show()
+                    // Record it so the player screen can show a meaningful,
+                    // retry-able state (and so a crash report could carry it).
+                    lastErrorName = error.errorCodeName
+                    retryPositionMs = exo?.currentPosition?.coerceAtLeast(0L) ?: 0L
                 }
             }
         )
@@ -108,12 +115,7 @@ class PlayerService : MediaSessionService() {
                     return START_NOT_STICKY
                 }
                 ensureSession()
-                exo?.apply {
-                    setMediaItem(MediaItem.fromUri(streamUrl))
-                    seekTo(resumeMs.coerceAtLeast(0))
-                    prepare()
-                    play()
-                }
+                startStream(streamUrl, resumeMs)
                 loadCover()
             }
             ACTION_STOP -> {
@@ -134,6 +136,32 @@ class PlayerService : MediaSessionService() {
             // foreground-start restriction - the service still runs bound
         }
         return START_NOT_STICKY
+    }
+
+    /** Open the stream and start playing from [resumeMs]. */
+    private fun startStream(streamUrl: String, resumeMs: Long) {
+        val item = MediaItem.fromUri(streamUrl)
+        mediaItem = item
+        retryPositionMs = resumeMs.coerceAtLeast(0)
+        lastErrorName = null
+        exo?.apply {
+            setMediaItem(item)
+            seekTo(retryPositionMs)
+            prepare()
+            play()
+        }
+    }
+
+    /** Re-open the same stream from the last position after a failure. */
+    fun retry() {
+        val item = mediaItem ?: return
+        lastErrorName = null
+        exo?.apply {
+            setMediaItem(item)
+            seekTo(retryPositionMs)
+            prepare()
+            play()
+        }
     }
 
     fun setSleepTimer(minutes: Int) {
@@ -252,6 +280,7 @@ class PlayerService : MediaSessionService() {
 
     override fun onDestroy() {
         sleepRunnable?.let { handler.removeCallbacks(it) }
+        mediaItem = null
         exo?.release()
         exo = null
         session?.release()
@@ -340,6 +369,11 @@ class PlayerService : MediaSessionService() {
                 Intent(context, PlayerService::class.java)
                     .setAction(ACTION_SPEED).putExtra(EX_SPEED, speed)
             )
+        }
+
+        /** Re-open the current stream after a playback failure. */
+        fun retry() {
+            instance?.retry()
         }
     }
 }

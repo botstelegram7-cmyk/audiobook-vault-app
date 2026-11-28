@@ -143,6 +143,7 @@ class HomeFragment : Fragment(), MainActivity.Refreshable {
     /** Asked by the toolbar search icon. */
     fun enterSearch() {
         binding.searchBar.isVisible = true
+        syncSearchPadding()
         binding.searchInput.requestFocus()
         val imm =
             requireContext()
@@ -154,6 +155,33 @@ class HomeFragment : Fragment(), MainActivity.Refreshable {
         )
     }
 
+    /**
+     * Search is a *state*, not an overlay: while the bar is visible the list
+     * content is pushed below it (top padding = bar height + its margin) so
+     * results and the keyboard never overlap the home UI.  Restored when the
+     * bar hides.
+     */
+    private fun syncSearchPadding() {
+        val bar = binding.searchBar
+        val list = binding.homeList
+        val density = resources.displayMetrics.density
+        if (bar.isVisible) {
+            bar.post {
+                val topMargin =
+                    (bar.layoutParams as? android.view.ViewGroup.MarginLayoutParams)
+                        ?.topMargin ?: 0
+                list.setPadding(
+                    list.paddingLeft,
+                    bar.height + topMargin + (4 * density).toInt(),
+                    list.paddingRight,
+                    list.paddingBottom
+                )
+            }
+        } else {
+            list.setPadding(list.paddingLeft, (14 * density).toInt(), list.paddingRight, list.paddingBottom)
+        }
+    }
+
     private fun applySearch(q: String) {
         applyFilter(if (q.isBlank()) Filter.None else Filter.Search(q))
     }
@@ -162,6 +190,7 @@ class HomeFragment : Fragment(), MainActivity.Refreshable {
         debouncer.removeCallbacksAndMessages(null)
         binding.searchInput.setText("")
         binding.searchBar.isVisible = false
+        syncSearchPadding()
         applyFilter(Filter.None)
     }
 

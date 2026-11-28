@@ -65,6 +65,40 @@ class Api(private val prefs: Prefs) {
         }
     }
 
+    /** A reader-specific failure (the bot answers with an HTML notice page). */
+    class ReadError(val httpCode: Int, val message: String) : IOException("HTTP $httpCode: $message")
+
+    /** Fetch one EPUB chapter as HTML (the backend proxies the bot's /read). */
+    suspend fun readerHtml(fid: String, chapter: Int): String =
+        withContext(Dispatchers.IO) {
+            http.newCall(readerRequest(fid, chapter)).execute().use { response ->
+                val body = response.body?.string() ?: ""
+                if (!response.isSuccessful) throw ReadError(response.code, body)
+                body
+            }
+        }
+
+    /** Fetch the whole PDF (raw bytes) for opening in a PDF reader. */
+    suspend fun readerPdfBytes(fid: String): ByteArray =
+        withContext(Dispatchers.IO) {
+            http.newCall(readerRequest(fid, 0)).execute().use { response ->
+                val body = response.body?.bytes() ?: ByteArray(0)
+                if (!response.isSuccessful) throw ReadError(response.code, response.message)
+                body
+            }
+        }
+
+    private fun readerRequest(fid: String, chapter: Int): Request =
+        Request.Builder()
+            .url(
+                base() +
+                    "/api/v1/files/" +
+                    URLEncoder.encode(fid, "UTF-8") +
+                    "/read?ch=" + chapter
+            )
+            .header("X-Device-Id", prefs.deviceId)
+            .build()
+
     suspend fun files(q: String, kind: String?, order: String, limit: Int, offset: Int): PagedFiles {
         val query =
             buildList {

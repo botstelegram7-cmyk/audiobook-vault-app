@@ -9,10 +9,10 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
-import coil.load
 import dev.serena.vault.R
 import dev.serena.vault.net.FileItem
 import dev.serena.vault.net.ShelfItem
+import dev.serena.vault.util.Cover
 import dev.serena.vault.util.Format
 
 /** What the browse list currently shows. */
@@ -215,7 +215,7 @@ class HomeAdapter(
                 val author: TextView = card.findViewById(R.id.row_author)
                 val badge: TextView = card.findViewById(R.id.row_badge)
                 val progress: TextView = card.findViewById(R.id.row_progress)
-                item.coverUrl?.let { cover.load(it) }
+                Cover.load(cover, item.fid, item.coverUrl)
                 title.text = item.title.ifBlank { slot.context.getString(R.string.untitled) }
                 author.text = item.author
                 when {
@@ -276,7 +276,7 @@ class HomeAdapter(
         private val meta: TextView = view.findViewById(R.id.card_meta)
 
         fun bind(item: FileItem) {
-            item.coverUrl?.let { cover.load(it) }
+            Cover.load(cover, item.fileUniqueId, item.coverUrl)
             title.text = item.title.ifBlank { itemView.context.getString(R.string.untitled) }
             author.text = item.author
             val parts =

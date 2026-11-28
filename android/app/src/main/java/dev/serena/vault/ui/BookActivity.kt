@@ -8,7 +8,6 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.isVisible
-import coil.load
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import dev.serena.vault.R
 import dev.serena.vault.VaultApp
@@ -19,6 +18,7 @@ import dev.serena.vault.net.FileDetail
 import dev.serena.vault.net.FileItem
 import dev.serena.vault.player.PlayerActivity
 import dev.serena.vault.player.PlayerService
+import dev.serena.vault.util.Cover
 import dev.serena.vault.util.Format
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -86,7 +86,7 @@ class BookActivity : AppCompatActivity() {
     }
 
     private fun renderDetail(d: FileDetail) {
-        d.coverUrl?.let { binding.bookCover.load(it) }
+        Cover.load(binding.bookCover, d.fileUniqueId, d.coverUrl)
         binding.bookTitle.text = d.title.ifBlank { getString(R.string.untitled) }
         binding.bookAuthor.text =
             d.author.ifBlank { getString(R.string.untitled) }.let { "by $it" }
@@ -133,6 +133,11 @@ class BookActivity : AppCompatActivity() {
                 if (d.fileSize > 0) add(Format.size(d.fileSize))
                 if (d.downloads > 0) add("${d.downloads} downloads")
             }.joinToString("  ·  ")
+
+        // Read is real only for books that carry text (EPUB/PDF). Otherwise it
+        // is shown honestly dimmed - never a fake page.
+        binding.bookRead.isEnabled = d.readable
+        binding.bookRead.alpha = if (d.readable) 1f else 0.45f
     }
 
     private fun loadRelated(d: FileDetail) {
@@ -169,7 +174,7 @@ class BookActivity : AppCompatActivity() {
                 val title = card.findViewById<TextView>(R.id.row_title)
                 val author = card.findViewById<TextView>(R.id.row_author)
                 val badge = card.findViewById<TextView>(R.id.row_badge)
-                item.coverUrl?.let { cover.load(it) }
+                Cover.load(cover, item.fileUniqueId, item.coverUrl)
                 title.text = item.title.ifBlank { getString(R.string.untitled) }
                 author.text = item.author
                 if (item.duration > 0) {
@@ -189,8 +194,12 @@ class BookActivity : AppCompatActivity() {
     // ── the two modes of the same book ────────────────────────────────── #
 
     private fun onListen(fid: String) {
-        val d = detail
-        if (d == null) return
+        val d = detail ?: return
+        // A book that has no audio but has text goes straight to the reader.
+        if (!d.streamable && d.readable) {
+            ReadActivity.open(this, fid, d.title.ifBlank { d.fileName }, d.isPdf)
+            return
+        }
         val local = localPath?.let { File(it) }
         PlayerActivity.open(
             this,
@@ -203,16 +212,17 @@ class BookActivity : AppCompatActivity() {
     }
 
     private fun onRead(fid: String) {
-        val d = detail
-        if (d == null) return
-        // Reading needs the book's text.  The vault's catalog currently
-        // carries audio + metadata; when a text edition becomes available
-        // for a book (epub/txt), the reading screen will open from here.
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.action_read)
-            .setMessage(R.string.read_unavailable)
-            .setPositiveButton(R.string.cancel, null)
-            .show()
+        val d = detail ?: return
+        if (!d.readable) {
+            // No text to show - be honest instead of faking a page.
+            MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.action_read)
+                .setMessage(R.string.read_error_not_readable)
+                .setPositiveButton(R.string.cancel, null)
+                .show()
+            return
+        }
+        ReadActivity.open(this, fid, d.title.ifBlank { d.fileName }, d.isPdf)
     }
 
     private fun onBookmark(fid: String) {

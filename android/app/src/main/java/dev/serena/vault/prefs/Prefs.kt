@@ -36,6 +36,14 @@ class Prefs(context: Context) {
     val serverConfigured: Boolean
         get() = (sp.getString(KEY_API_BASE, null) ?: BuildConfig.DEFAULT_API_BASE).isNotBlank()
 
+    // -- read positions (separate from listen/bookmarks) ------------------ #
+    /** The EPUB chapter a book was last read at (resume reading where left off). */
+    fun readChapter(fid: String): Int = sp.getInt(KEY_READ_PREFIX + fid, 0)
+
+    fun setReadChapter(fid: String, chapter: Int) {
+        sp.edit().putInt(KEY_READ_PREFIX + fid, chapter).apply()
+    }
+
     // -- downloads manifest ------------------------------------------------ #
     suspend fun readDownloads(): MutableList<DownloadRecord> = withContext(Dispatchers.IO) {
         val raw = sp.getString(KEY_DOWNLOADS, "[]") ?: "[]"
@@ -90,5 +98,6 @@ class Prefs(context: Context) {
         private const val KEY_DEVICE_ID = "device_id"
         private const val KEY_API_BASE = "api_base"
         private const val KEY_DOWNLOADS = "downloads"
+        private const val KEY_READ_PREFIX = "read_ch_"
     }
 }

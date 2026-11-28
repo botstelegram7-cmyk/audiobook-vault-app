@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Paths the FileProvider may expose to other apps (the system PDF reader). -->
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <cache-path
+        name="pdfs"
+        path="pdfs/" />
+</paths>

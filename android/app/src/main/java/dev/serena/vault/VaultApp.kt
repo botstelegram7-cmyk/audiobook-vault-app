@@ -2,6 +2,8 @@ package dev.serena.vault
 
 import android.app.Application
 import coil.ImageLoader
+import coil.diskCache.DiskCache
+import coil.memory.MemoryCache
 import dev.serena.vault.download.DownloadManager
 import dev.serena.vault.net.Api
 import dev.serena.vault.prefs.Prefs
@@ -35,9 +37,29 @@ class VaultApp : Application() {
         prefs = Prefs(this)
         api = Api(prefs)
         downloads = DownloadManager(this)
-        coilImageLoader = ImageLoader.Builder(this).crossfade(true).build()
+        coilImageLoader = buildCoil()
         installCrashLogger()
     }
+
+    /**
+     * Coil is configured for a 24K+ book library:
+     * - a real disk cache (256 MB) so a cover is downloaded at most once;
+     * - a memory cache so scrolling back is instant;
+     * - crossfade for progressive feel.
+     * RecyclerView only binds visible cards, so Coil never fetches covers
+     * that are off-screen (lazy by construction).
+     */
+    private fun buildCoil(): ImageLoader =
+        ImageLoader.Builder(this)
+            .memoryCache { MemoryCache.Factory(maxSizeBytes = 32L * 1024 * 1024) }
+            .diskCache {
+                DiskCache.Builder()
+                    .directory(File(cacheDir, "coil"))
+                    .maxSizeBytes(256L * 1024 * 1024)
+                    .build()
+            }
+            .crossfade(true)
+            .build()
 
     /**
      * Diagnostic only (never swallows the crash - the default handler still

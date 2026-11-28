@@ -48,7 +48,33 @@
     <string name="player_now_playing">Now playing</string>
     <string name="player_read_along">Read along</string>
     <string name="player_error">Playback error: %1$s</string>
+    <string name="player_error_title">Can’t play this book right now</string>
+    <string name="player_error_retry">Try again</string>
+    <string name="player_error_network">The audio stream couldn’t be reached. Check your connection and try again.</string>
+    <string name="player_error_http">The stream server returned an error (HTTP %1$d). It may be restoring - try again in a moment.</string>
+    <string name="player_error_not_streamable">This file isn’t a streamable audiobook. Use the “Read” option instead.</string>
+    <string name="player_error_unsupported">This audio format can’t be played on this device. Try downloading it and playing a supported copy.</string>
+    <string name="player_error_timeout">The stream took too long to start. Check your connection and try again.</string>
+    <string name="player_error_generic">Something went wrong while playing. Try again, or check your connection.</string>
+    <string name="player_buffering">Loading audio…</string>
     <string name="not_streamable">This file can’t be streamed - download it instead.</string>
+
+    <!-- reader -->
+    <string name="read_prev">Previous</string>
+    <string name="read_next">Next</string>
+    <string name="read_chapter">Chapter %1$d</string>
+    <string name="read_last_chapter">This is the last chapter.</string>
+    <string name="read_fatal">This book can’t be opened.</string>
+    <string name="read_error_network">Couldn’t reach the book. Check your connection and try again.</string>
+    <string name="read_error_not_found">This book is no longer in the library.</string>
+    <string name="read_error_not_readable">This file isn’t readable online. It can be streamed or downloaded instead.</string>
+    <string name="read_error_unparseable">This book’s text couldn’t be opened - try downloading it instead.</string>
+    <string name="read_error_unavailable">The book couldn’t be reached right now. Try again in a minute.</string>
+    <string name="read_error_generic">Something went wrong while opening the book.</string>
+    <string name="read_no_pdf_app">No PDF reader is installed on this device.</string>
+    <string name="read_opened">Opened in your PDF reader.</string>
+    <string name="read_reopen">Open again</string>
+    <string name="read_open_reader">Open reader</string>
     <string name="sleep_done">Sleep timer ended - paused.</string>
     <string name="sleep_title">Sleep timer</string>
     <string name="sleep_off">Off</string>

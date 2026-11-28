@@ -4,7 +4,7 @@ import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
-import coil.load
+import dev.serena.vault.util.Cover
 import dev.serena.vault.R
 import dev.serena.vault.databinding.ItemDownloadBinding
 import dev.serena.vault.net.DownloadRecord
@@ -33,11 +33,7 @@ class DownloadAdapter(
         fun bind(record: DownloadRecord) {
             b.title.text = record.title.ifBlank { "Untitled" }
             b.author.text = record.author
-            if (!record.coverUrl.isNullOrBlank()) {
-                b.cover.load(record.coverUrl) { placeholder(R.drawable.ic_headphones) }
-            } else {
-                b.cover.setImageResource(R.drawable.ic_headphones)
-            }
+            Cover.load(b.cover, record.fileUniqueId, record.coverUrl)
             if (record.status == DownloadRecord.STATUS_DONE) {
                 b.progressBar.isVisible = false
                 b.status.text =

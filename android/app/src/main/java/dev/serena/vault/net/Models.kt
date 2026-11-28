@@ -20,6 +20,7 @@ data class FileItem(
     val description: String = "",
     val downloads: Int = 0,
     val streamable: Boolean = false,
+    @SerializedName("readable") val readable: Boolean = false,
     @SerializedName("cover_url") val coverUrl: String? = null,
     @SerializedName("stream_url") val streamUrl: String? = null,
     @SerializedName("created_at") val createdAt: String = ""
@@ -47,10 +48,14 @@ data class FileDetail(
     val description: String = "",
     val downloads: Int = 0,
     val streamable: Boolean = false,
+    @SerializedName("readable") val readable: Boolean = false,
     @SerializedName("cover_url") val coverUrl: String? = null,
     @SerializedName("stream_url") val streamUrl: String? = null,
     @SerializedName("resume_position_ms") val resumePositionMs: Long = 0
-)
+) {
+    val isPdf: Boolean get() = fileName.lowercase().endsWith(".pdf")
+    val isEpub: Boolean get() = fileName.lowercase().endsWith(".epub")
+}
 
 /** A saved playback position (a bookmark). */
 data class Bookmark(

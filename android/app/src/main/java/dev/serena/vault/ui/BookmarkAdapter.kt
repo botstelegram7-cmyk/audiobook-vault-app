@@ -3,7 +3,7 @@ package dev.serena.vault.ui
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
-import coil.load
+import dev.serena.vault.util.Cover
 import dev.serena.vault.R
 import dev.serena.vault.databinding.ItemBookmarkBinding
 import dev.serena.vault.net.Bookmark
@@ -33,11 +33,7 @@ class BookmarkAdapter(
             b.title.text = mark.title.ifBlank { "Untitled" }
             b.author.text = mark.author
             b.position.text = "Saved at ${Format.durationMs(mark.positionMs)}"
-            if (!mark.coverUrl.isNullOrBlank()) {
-                b.cover.load(mark.coverUrl) { placeholder(R.drawable.ic_headphones) }
-            } else {
-                b.cover.setImageResource(R.drawable.ic_headphones)
-            }
+            Cover.load(b.cover, mark.fileUniqueId, mark.coverUrl)
             b.root.setOnClickListener { onClick(mark) }
             b.deleteButton.setOnClickListener { onDelete(mark) }
         }

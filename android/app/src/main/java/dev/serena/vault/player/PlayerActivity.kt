@@ -10,13 +10,16 @@ import android.widget.PopupMenu
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.isVisible
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
-import coil.load
 import dev.serena.vault.R
 import dev.serena.vault.VaultApp
 import dev.serena.vault.databinding.ActivityPlayerBinding
 import dev.serena.vault.net.FileDetail
+import dev.serena.vault.ui.ReadActivity
+import dev.serena.vault.util.Cover
 import dev.serena.vault.util.Format
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -44,6 +47,20 @@ class PlayerActivity : AppCompatActivity() {
     private var autoSaveRunnable: Runnable? = null
     private var tickRunnable: Runnable? = null
     private var seeking = false
+
+    /** Mirrors the session's playback state: buffering indicator, ended, play icon, errors. */
+    private val playerListener =
+        object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                updatePlayIcon()
+                setBuffering(state == Player.STATE_BUFFERING)
+                if (state == Player.STATE_ENDED && !isFinishing) finish()
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                showError(error)
+            }
+        }
     private val ctrlExecutor =
         java.util.concurrent.Executors.newSingleThreadExecutor { r ->
             val t = Thread(r, "player-ctrl")
@@ -69,6 +86,11 @@ class PlayerActivity : AppCompatActivity() {
         binding.btnBookmark.setOnClickListener { PlayerService.saveBookmark(this) }
         binding.btnDownload.setOnClickListener { onDownload() }
         binding.btnPlay.setOnClickListener { togglePlay() }
+        binding.playerRetry.setOnClickListener {
+            binding.playerError.isVisible = false
+            setBuffering(true)
+            PlayerService.retry()
+        }
 
         // custom seek bar (no PlayerView chrome - keep it book-quiet)
         binding.playerSeek.setOnSeekBarChangeListener(
@@ -100,8 +122,10 @@ class PlayerActivity : AppCompatActivity() {
         val localPath = intent.getStringExtra(EXTRA_LOCAL_PATH)
         intent.getStringExtra(EXTRA_TITLE)?.let { binding.title.text = it }
         intent.getStringExtra(EXTRA_AUTHOR)?.let { binding.author.text = it }
-        intent.getStringExtra(EXTRA_COVER)?.let { binding.cover.load(it) }
-        if (!fid.isNullOrBlank()) loadDetailAndPlay(fid, localPath)
+        if (!fid.isNullOrBlank()) {
+            Cover.load(binding.cover, fid, intent.getStringExtra(EXTRA_COVER))
+            loadDetailAndPlay(fid, localPath)
+        }
     }
 
     private fun totalMs(): Long = controller?.duration?.takeIf { it > 0 } ?: 0L
@@ -128,7 +152,7 @@ class PlayerActivity : AppCompatActivity() {
             binding.progressBar.isVisible = false
             binding.title.text = d.title.ifBlank { act.getString(R.string.untitled) }
             binding.author.text = d.author
-            d.coverUrl?.let { url -> binding.cover.load(url) }
+            Cover.load(binding.cover, d.fileUniqueId, d.coverUrl)
             val parts =
                 buildList {
                     if (d.narrator.isNotBlank()) add("Narrated by ${d.narrator}")
@@ -151,6 +175,10 @@ class PlayerActivity : AppCompatActivity() {
                     d.coverUrl,
                     d.resumePositionMs
                 )
+            } else if (d.readable) {
+                // It's a book to read, not an audiobook - point to the reader.
+                act.finish()
+                ReadActivity.open(act, d.fileUniqueId, d.title.ifBlank { d.fileName }, d.isPdf)
             } else {
                 Toast.makeText(act, R.string.not_streamable, Toast.LENGTH_LONG).show()
             }
@@ -220,6 +248,8 @@ class PlayerActivity : AppCompatActivity() {
                     }
                     act.runOnUiThread {
                         controller = built
+                        controller?.addListener(playerListener)
+                        setBuffering(built.playbackState == Player.STATE_BUFFERING)
                         updatePlayIcon()
                         startAutoSave()
                         startTick()
@@ -243,6 +273,52 @@ class PlayerActivity : AppCompatActivity() {
     private fun updatePlayIcon() {
         val playing = controller?.isPlaying == true
         binding.btnPlay.setIconResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play)
+    }
+
+    private fun setBuffering(show: Boolean) {
+        if (binding.buffering.isVisible != show) binding.buffering.isVisible = show
+    }
+
+    /** Map a raw Media3 error to a meaningful, actionable message. */
+    private fun errorMessageFor(error: PlaybackException): String {
+        val code = error.errorCodeName.orEmpty().uppercase()
+        return when {
+            code.contains("NETWORK_CONNECTION_FAILED") || code.contains("NO_ROUTE") ||
+                code.contains("HOST_NOT_FOUND") ->
+                getString(R.string.player_error_network)
+            code.contains("TIMEOUT") || code.contains("NETWORK_CONNECTION_TIMEOUT") ->
+                getString(R.string.player_error_timeout)
+            code.contains("BAD_HTTP") || code.contains("NETWORK_RESPONSE") -> {
+                val status = httpStatusOf(error)
+                if (status != null) getString(R.string.player_error_http, status)
+                else getString(R.string.player_error_generic)
+            }
+            // 415 / not-audio: surfaced distinctly so the user knows to Read instead.
+            code.contains("BAD_DATA") || code.contains("UNABLE_TO_PLAY") ->
+                getString(R.string.player_error_not_streamable)
+            code.contains("DECODING") || code.contains("UNSUPPORTED") || code.contains("FORMAT") ->
+                getString(R.string.player_error_unsupported)
+            else -> getString(R.string.player_error_generic)
+        }
+    }
+
+    /** Pull the upstream HTTP status (if any) out of the exception chain. */
+    private fun httpStatusOf(error: PlaybackException): Int? {
+        val re = Regex("(?i)(?:status code|response code|http)[\\s:]*?(\\d{3})")
+        var t: Throwable? = error
+        while (t != null) {
+            val found = re.find(t.message ?: "")?.groupValues?.get(1)?.toIntOrNull()
+            if (found != null) return found
+            t = t.cause
+        }
+        return null
+    }
+
+    private fun showError(error: PlaybackException) {
+        setBuffering(false)
+        binding.playerErrorTitle.text = getString(R.string.player_error_title)
+        binding.playerErrorMsg.text = errorMessageFor(error)
+        binding.playerError.isVisible = true
     }
 
     private fun togglePlay() {
