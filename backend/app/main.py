@@ -36,7 +36,7 @@ from pydantic import BaseModel, Field
 
 from . import covers
 from .config import load_settings
-from .db import is_streamable, make_store
+from .db import is_readable, is_streamable, make_store
 
 LOGGER = logging.getLogger("vault.app")
 
@@ -62,6 +62,7 @@ def _file_public(record: dict[str, Any]) -> dict[str, Any]:
         "description": record.get("description") or "",
         "downloads": int(record.get("downloads") or 0),
         "streamable": is_streamable(record),
+        "readable": is_readable(record),
         "created_at": record.get("created_at") or "",
     }
 
@@ -222,14 +223,12 @@ async def list_files(
     files = []
     for row in rows:
         item = _file_public(row)
-        # Covers come from the persistent cache only: the page must return
-        # in ~100ms even for a fully cold cache.  A miss is warmed in the
-        # background AND the app can fetch it on demand - its image loader
-        # falls back to /files/{id}/cover (see the client's coil requests).
-        cover = await _cached_cover(store, row)
-        item["cover_url"] = cover
-        if cover is None:
-            _background(_warm_cover(store, row, settings.bot_token))
+        # Covers come from the persistent cache only: the page must return in
+        # ~100ms even for a fully cold cache.  A miss is NOT warmed here - a
+        # 30-way burst of external lookups per page would be wasteful.  The
+        # app's image loader fetches each VISIBLE card on demand via
+        # /files/{id}/cover, which warms the cache lazily as cards appear.
+        item["cover_url"] = await _cached_cover(store, row)
         item["stream_url"] = _stream_url(settings, request, row["file_unique_id"]) if (
             item["streamable"] and settings.bot_base_url
         ) else ""

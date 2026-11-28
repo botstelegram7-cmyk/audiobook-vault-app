@@ -95,6 +95,21 @@ def is_streamable(record: dict[str, Any]) -> bool:
     return any(name.endswith(ext) for ext in STREAMABLE_EXTENSIONS)
 
 
+#: extensions the online reader can open (mirrors the bot's reader.is_readable)
+READABLE_EXTENSIONS = (".epub", ".pdf")
+
+
+def is_readable(record: dict[str, Any]) -> bool:
+    """Same rule as the bot: an EPUB/PDF with a source message to fetch from.
+
+    Exposed to the app so the detail screen can show a real **Read** action
+    (and honestly hide it for audio-only files) instead of a fake one."""
+    if not (record.get("source_chat_id") and record.get("source_message_id")):
+        return False
+    name = str(record.get("file_name") or "").lower()
+    return any(name.endswith(ext) for ext in READABLE_EXTENSIONS)
+
+
 def clean_file(doc: dict[str, Any] | None) -> dict[str, Any] | None:
     """Normalize a raw document/row to the public field set.
 
