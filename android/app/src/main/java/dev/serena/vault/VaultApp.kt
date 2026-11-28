@@ -2,7 +2,7 @@ package dev.serena.vault
 
 import android.app.Application
 import coil.ImageLoader
-import coil.diskCache.DiskCache
+import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import dev.serena.vault.download.DownloadManager
 import dev.serena.vault.net.Api
@@ -51,7 +51,11 @@ class VaultApp : Application() {
      */
     private fun buildCoil(): ImageLoader =
         ImageLoader.Builder(this)
-            .memoryCache { MemoryCache.Factory(maxSizeBytes = 32L * 1024 * 1024) }
+            .memoryCache {
+                MemoryCache.Builder(this)
+                    .maxSizeBytes(32 * 1024 * 1024)
+                    .build()
+            }
             .diskCache {
                 DiskCache.Builder()
                     .directory(File(cacheDir, "coil"))

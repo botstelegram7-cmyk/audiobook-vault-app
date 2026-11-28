@@ -9,6 +9,7 @@ import androidx.core.view.isVisible
 import dev.serena.vault.R
 import dev.serena.vault.VaultApp
 import dev.serena.vault.databinding.ActivityReadBinding
+import dev.serena.vault.net.Api
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob

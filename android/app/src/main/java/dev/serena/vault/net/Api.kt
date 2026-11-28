@@ -66,7 +66,7 @@ class Api(private val prefs: Prefs) {
     }
 
     /** A reader-specific failure (the bot answers with an HTML notice page). */
-    class ReadError(val httpCode: Int, val message: String) : IOException("HTTP $httpCode: $message")
+    class ReadError(val httpCode: Int, val detail: String) : IOException("HTTP $httpCode: $detail")
 
     /** Fetch one EPUB chapter as HTML (the backend proxies the bot's /read). */
     suspend fun readerHtml(fid: String, chapter: Int): String =
