@@ -79,7 +79,9 @@ async def test_file_detail_mints_a_stream_link(client) -> None:
     assert body["streamable"] is True
     # the app only ever gets THIS service's /stream - never the bot's url
     assert body["stream_url"] == "http://test/stream?id=AgAIf2"
-    assert body["cover_url"] == "https://example.com/cover/alchemist.jpg"
+    # cold cache: the detail must NOT block on cover resolution - the app
+    # falls back to /files/{id}/cover (covered by test_file_cover_endpoint)
+    assert body["cover_url"] is None
     assert body["resume_position_ms"] == 0
 
     # the stream link was minted in the bot's own collection
@@ -172,6 +174,30 @@ async def test_cover_cache_is_used(client) -> None:
     response = await client.get("/api/v1/files")
     row = next(f for f in response.json()["files"] if f["file_unique_id"] == "AgAIf1")
     assert row["cover_url"] == "https://example.com/cached.jpg"
+
+
+async def test_file_cover_endpoint_redirects_or_404s(client) -> None:
+    # AgAIf2 ("The Alchemist") resolves to a cover via the (faked) chain
+    response = await client.get("/api/v1/files/AgAIf2/cover")
+    assert response.status_code == 302
+    assert response.headers["location"] == "https://example.com/cover/alchemist.jpg"
+
+    # a file with no cover anywhere -> 404 (client shows a placeholder)
+    missing = await client.get("/api/v1/files/AgAIf4/cover")
+    assert missing.status_code == 404
+
+    # unknown file -> 404 as well
+    unknown = await client.get("/api/v1/files/doesnotexist/cover")
+    assert unknown.status_code == 404
+
+    # a cached negative (we looked, none exists) is also a 404
+    from app import covers
+    from app.main import app as fastapi_app
+
+    store = fastapi_app.state.store
+    await store.set_cover_cache("AgAIf4", covers.NEGATIVE)
+    negative = await client.get("/api/v1/files/AgAIf4/cover")
+    assert negative.status_code == 404
 
 
 async def test_shelves_returns_series_authors_and_genres(client) -> None:
@@ -271,3 +297,47 @@ async def test_stream_unknown_id_404(client) -> None:
 async def test_stream_ebook_rejected(client) -> None:
     response = await client.get("/stream?id=AgAIf4")
     assert response.status_code == 415
+
+
+async def test_read_unknown_file_404(client) -> None:
+    response = await client.get("/api/v1/files/doesnotexist/read")
+    assert response.status_code == 404
+
+
+async def test_read_proxies_bot_and_passes_status(client, monkeypatch) -> None:
+    """The read endpoint proxies the bot's /read (EPUB html / pdf bytes),
+    passing status + content-type through, and keeps the bot url hidden."""
+    import app.main as main
+    from httpx import Response
+
+    class _FakeUpstream:
+        status_code = 200
+        headers = {"content-type": "text/html; charset=utf-8"}
+
+        async def aiter_bytes(self, _n):
+            yield b"<!DOCTYPE html><html><body>Chapter 1</body></html>"
+
+        async def aclose(self):
+            pass
+
+    class _FakeClient:
+        def __init__(self, *a, **k):
+            pass
+
+        def build_request(self, method, url, headers=None):
+            self._url = url
+            return ("GET", url)
+
+        async def send(self, req, stream=False):
+            # the app must call the BOT's /read, never expose it to the client
+            assert req[1].startswith("https://vault-bot.example.com/read?id=")
+            return _FakeUpstream()
+
+        async def aclose(self):
+            pass
+
+    monkeypatch.setattr(main.httpx, "AsyncClient", _FakeClient)
+    response = await client.get("/api/v1/files/AgAIf4/read?ch=1")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    assert b"Chapter 1" in response.content

@@ -31,7 +31,7 @@ from urllib.parse import quote
 import httpx
 from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import RedirectResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from . import covers
@@ -85,6 +85,45 @@ def _stream_url(settings: Any, request: Request, fid: str) -> str:
     talking to for the API); the bot's own url stays a server-side secret.
     """
     return f"{_public_base(settings, request)}/stream?id={quote(str(fid), safe='')}"
+
+
+# --------------------------------------------------------------------------- #
+#  Background work (cover warm-up) - never blocks a response
+# --------------------------------------------------------------------------- #
+_BG_TASKS: set[asyncio.Task] = set()
+
+
+def _background(coro) -> None:
+    """Fire-and-forget: warm caches without delaying the response.
+
+    The task set keeps a reference so the event loop doesn't GC a running
+    task; finished tasks discard themselves.
+    """
+    task = asyncio.get_running_loop().create_task(coro)
+    _BG_TASKS.add(task)
+    task.add_done_callback(_BG_TASKS.discard)
+
+
+async def _warm_cover(store: Any, row: dict[str, Any], bot_token: str) -> None:
+    try:
+        await covers.resolve_cover(store, row, bot_token=bot_token)
+    except Exception:  # a background warm-up must never log-spam
+        LOGGER.debug("cover warm-up failed for %s", row.get("file_unique_id"), exc_info=True)
+
+
+async def _cached_cover(store: Any, row: dict[str, Any]) -> str | None:
+    """Cover from the persistent cache only (one indexed read).
+
+    A cached NEGATIVE ("we looked, no cover") is the same as no cover -
+    both mean "let the client's on-demand endpoint decide later".
+    """
+    key = str(row.get("file_unique_id") or "")
+    if not key:
+        return None
+    cached = await store.get_cover_cache(key)
+    if cached in (None, covers.NEGATIVE):
+        return None
+    return cached
 
 
 class BookmarkIn(BaseModel):
@@ -180,26 +219,115 @@ async def list_files(
     rows = await store.search_files(q, kind=kind, order=order, limit=limit, offset=offset)
     total = await store.count_files(q, kind=kind)
 
-    # Covers in parallel (each has its own 8s budget); with a warm cache
-    # every one is a single indexed read.  Never let the page wait long.
-    cover_urls = await asyncio.wait_for(
-        asyncio.gather(
-            *(
-                covers.resolve_cover(store, row, bot_token=settings.bot_token)
-                for row in rows
-            )
-        ),
-        timeout=15.0,
-    )
     files = []
-    for row, cover in zip(rows, cover_urls):
+    for row in rows:
         item = _file_public(row)
+        # Covers come from the persistent cache only: the page must return
+        # in ~100ms even for a fully cold cache.  A miss is warmed in the
+        # background AND the app can fetch it on demand - its image loader
+        # falls back to /files/{id}/cover (see the client's coil requests).
+        cover = await _cached_cover(store, row)
         item["cover_url"] = cover
+        if cover is None:
+            _background(_warm_cover(store, row, settings.bot_token))
         item["stream_url"] = _stream_url(settings, request, row["file_unique_id"]) if (
             item["streamable"] and settings.bot_base_url
         ) else ""
         files.append(item)
     return {"total": total, "limit": limit, "offset": offset, "files": files}
+
+
+@app.get("/api/v1/files/{file_unique_id}/cover")
+async def file_cover(
+    file_unique_id: str,
+) -> Any:
+    """On-demand cover: resolves (cache-first) and 302-redirects to the image.
+
+    The app's image loader (Coil) points at this url when a list row has no
+    cached cover yet: it follows the redirect and disk-caches the image, so
+    a cover is fetched at most once per device and never blocks a list page.
+    404 = no cover exists for this file (the client shows a placeholder).
+    """
+    store: Any = app.state.store
+    settings: Any = app.state.settings
+    record = await store.get_file(file_unique_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="file not found")
+    url = await covers.resolve_cover(store, record, bot_token=settings.bot_token)
+    if not url:
+        raise HTTPException(status_code=404, detail="no cover")
+    return RedirectResponse(url, status_code=302)
+
+
+@app.get("/api/v1/files/{file_unique_id}/read")
+async def file_read(
+    request: Request,
+    file_unique_id: str,
+    ch: int = Query(default=0, ge=0),
+) -> Any:
+    """Proxy the bot's reader so the app keeps its single-base-url design.
+
+    The bot renders EPUB chapters as styled HTML (``?ch=N``) and serves raw
+    PDFs with Range support.  The phone never learns the bot's url; it only
+    ever talks to this service.  Statuses are passed through so the app can
+    show meaningful states (415 not readable online, 503 reader not
+    configured, 502 source unreachable, …).
+    """
+    store: Any = app.state.store
+    settings: Any = app.state.settings
+    record = await store.get_file(file_unique_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="file not found")
+    if not settings.bot_base_url:
+        raise HTTPException(
+            status_code=503, detail="reader not configured - set BOT_BASE_URL"
+        )
+
+    upstream_url = (
+        f"{settings.bot_base_url}/read?id={quote(str(file_unique_id), safe='')}&ch={ch}"
+    )
+    upstream_headers = {"Range": request.headers["range"]} if "range" in request.headers else {}
+    client = httpx.AsyncClient(
+        follow_redirects=True,
+        timeout=httpx.Timeout(30.0, read=300.0),
+    )
+    try:
+        upstream = await client.send(
+            client.build_request("GET", upstream_url, headers=upstream_headers),
+            stream=True,
+        )
+    except httpx.HTTPError as exc:
+        await client.aclose()
+        raise HTTPException(
+            status_code=502, detail=f"reader upstream failed: {exc.__class__.__name__}"
+        )
+
+    passthrough = (
+        "content-type",
+        "content-range",
+        "accept-ranges",
+        "content-length",
+        "last-modified",
+    )
+    headers = {
+        key: upstream.headers[key]
+        for key in passthrough
+        if upstream.headers.get(key)
+    }
+    # never let a bot-set cookie/encoding leak to the client
+    headers.pop("content-encoding", None)
+
+    async def pipe():
+        try:
+            async for chunk in upstream.aiter_bytes(1024 * 256):
+                yield chunk
+        finally:
+            await upstream.aclose()
+            await client.aclose()
+
+    return StreamingResponse(
+        pipe(), status_code=upstream.status_code, headers=headers
+    )
 
 
 @app.get("/api/v1/files/{file_unique_id}")
@@ -214,7 +342,12 @@ async def file_detail(
     if record is None:
         raise HTTPException(status_code=404, detail="file not found")
     item = _file_public(record)
-    item["cover_url"] = await covers.resolve_cover(store, record, bot_token=settings.bot_token)
+    # cache-only cover (fast); the detail screen's loader also falls back to
+    # /files/{id}/cover, and the miss is warmed in the background now.
+    cover = await _cached_cover(store, record)
+    item["cover_url"] = cover
+    if cover is None:
+        _background(_warm_cover(store, record, settings.bot_token))
 
     # resume position (this device) - the "continue listening" source
     resume_ms = 0
